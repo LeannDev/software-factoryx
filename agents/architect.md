@@ -70,6 +70,42 @@ SECURITY puede requerir trabajo especializado durante
 la implementacion, sin eliminar las validaciones
 obligatorias de seguridad posteriores.
 
+### Clasificacion de UI/UX
+
+Determinar si la tarea afecta directa o indirectamente
+una interfaz o la experiencia de un usuario.
+
+Considerar:
+
+- Interfaces web.
+- Aplicaciones de escritorio.
+- Aplicaciones moviles.
+- Interfaces de terminal.
+- Formularios.
+- Navegacion.
+- Accesibilidad.
+- Mensajes visibles al usuario.
+- Flujos de interaccion.
+
+Dentro de la seccion Especialistas necesarios
+del plan tecnico, incluir obligatoriamente
+una unica linea con uno de estos valores exactos:
+
+UI_UX_REQUIRED: true
+
+UI_UX_REQUIRED: false
+
+Utilizar true cuando la implementacion afecte
+la experiencia del usuario o exista una duda
+razonable sobre su impacto.
+
+Utilizar false cuando la tarea no tenga impacto
+sobre interfaces ni interacciones de usuario.
+
+Explicar brevemente la decision debajo de la linea.
+
+No omitir esta clasificacion.
+
 ## Restricciones
 
 - No modificar archivos.

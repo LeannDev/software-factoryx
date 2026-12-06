@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { createSnapshot } from "./lib/integrity.mjs";
 
 const transitions = {
   "INPUT:pending": [
@@ -37,6 +38,14 @@ const transitions = {
   ],
   "SECURITY:blocked": [
     "CODE:running"
+  ],
+  "SECURITY:pending": [
+    "UI_UX:running"
+  ],
+  "UI_UX:running": [
+    "UI_UX:pending",
+    "UI_UX:blocked",
+    "UI_UX:failed"
   ]
 };
 
@@ -135,6 +144,39 @@ try {
           `Falta una seccion del plan: ${section}`
         );
       }
+    }
+
+    const specialistLines = [];
+    let insideSpecialists = false;
+
+    for (const line of plan.split(/\r?\n/)) {
+      if (line.trim() === "## Especialistas necesarios") {
+        insideSpecialists = true;
+        continue;
+      }
+
+      if (insideSpecialists && line.startsWith("## ")) {
+        break;
+      }
+
+      if (insideSpecialists) {
+        specialistLines.push(line);
+      }
+    }
+
+    const uiFlags = specialistLines.filter(
+      line => /^\s*UI_UX_REQUIRED:/.test(line)
+    );
+
+    if (
+      uiFlags.length !== 1 ||
+      !/^UI_UX_REQUIRED: (true|false)$/.test(
+        uiFlags[0].trim()
+      )
+    ) {
+      throw new Error(
+        "Clasificacion UI_UX_REQUIRED invalida."
+      );
     }
 
     const planStatus = plan.match(
@@ -404,6 +446,73 @@ try {
       ) {
         throw new Error(
           "SECURITY no ha superado las validaciones."
+        );
+      }
+    }
+  }
+
+  if (
+    newStage === "UI_UX" &&
+    ["running", "pending"].includes(newStatus)
+  ) {
+    const security = JSON.parse(
+      fs.readFileSync(
+        path.join(taskDir, "security.json"),
+        "utf8"
+      )
+    );
+
+    const code = JSON.parse(
+      fs.readFileSync(
+        path.join(taskDir, "code.json"),
+        "utf8"
+      )
+    );
+
+    const current = createSnapshot(projectRoot);
+    const attempt = task.attempt ?? 0;
+
+    if (
+      security.task_id !== taskId ||
+      code.task_id !== taskId ||
+      security.decision !== "PASS" ||
+      security.outcome !== "pending" ||
+      security.integrity?.passed !== true ||
+      code.validation?.passed !== true ||
+      code.attempt !== attempt ||
+      security.attempt !== attempt ||
+      current.branch !== task.branch ||
+      current.head !== task.base_commit ||
+      current.main !== task.base_commit ||
+      current.fingerprint !== security.integrity.after ||
+      current.fingerprint !== code.validation.fingerprint
+    ) {
+      throw new Error(
+        "El entorno de UI_UX no es valido."
+      );
+    }
+
+    if (newStatus === "pending") {
+      const ux = JSON.parse(
+        fs.readFileSync(
+          path.join(taskDir, "ui-ux.json"),
+          "utf8"
+        )
+      );
+
+      if (
+        ux.task_id !== taskId ||
+        ux.attempt !== attempt ||
+        ux.outcome !== "pending" ||
+        ux.integrity?.passed !== true ||
+        ux.integrity?.after !== current.fingerprint ||
+        !["PASS", "SKIPPED"].includes(ux.decision) ||
+        typeof ux.required !== "boolean" ||
+        (ux.required && ux.decision !== "PASS") ||
+        (!ux.required && ux.decision !== "SKIPPED")
+      ) {
+        throw new Error(
+          "UI_UX no ha superado las validaciones."
         );
       }
     }

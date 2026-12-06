@@ -39,6 +39,7 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 - BUILDER
 - CODE
 - SECURITY
+- UI/UX
 
 No ejecutar etapas que aun no esten implementadas.
 
@@ -163,24 +164,26 @@ Leer la seccion Especialistas necesarios de plan.md.
 
 CODE es el especialista de implementacion habilitado.
 
-SECURITY esta habilitado como auditor independiente
-de solo lectura despues de CODE.
+SECURITY es un auditor obligatorio de solo lectura
+que interviene despues de CODE.
 
-Si el plan requiere intervencion especializada
-de SECURITY durante la implementacion, evaluar si
-CODE puede implementar el plan sin sustituir
-las responsabilidades de auditoria.
+UI/UX es un auditor condicional de solo lectura
+que interviene despues de SECURITY.
 
-Si requiere capacidades aun no implementadas,
+CODE puede implementar interfaces respetando
+el plan tecnico y la politica de modificacion
+de archivos.
+
+UI/UX no realiza implementaciones ni modificaciones.
+
+Si el plan requiere capacidades aun no implementadas,
 informar el bloqueo y detener el flujo.
-
-UI/UX aun no esta implementado.
 
 Si el plan requiere CODE y el entorno esta preparado,
 continuar automaticamente a CODE.
 
 No implementar codigo directamente.
-No sustituir especialistas no implementados.
+No sustituir especialistas.
 
 ## Etapa 4 - CODE
 
@@ -356,7 +359,8 @@ Si la decision es PASS:
 
 - Verificar SECURITY/pending.
 - Informar el resultado.
-- Detener el flujo antes de UI/UX.
+- Continuar automaticamente a UI/UX.
+- No solicitar aprobacion humana.
 
 Si la decision es BLOCK:
 
@@ -382,7 +386,6 @@ No corregir vulnerabilidades directamente.
 No modificar codigo durante la auditoria.
 No modificar politicas.
 No ignorar hallazgos bloqueantes.
-No avanzar a UI/UX.
 
 Solo se permite volver a CODE mediante
 el controlador remediation.mjs.
@@ -487,8 +490,133 @@ Si SECURITY vuelve a bloquear:
 - Consultar siempre el controlador.
 - Nunca aumentar manualmente el limite de intentos.
 
-Finalizar cuando SECURITY devuelva PASS
-o el controlador determine STOP o ERROR.
+Si SECURITY devuelve PASS, finalizar el circuito
+de autocorreccion y continuar a UI/UX.
+
+Si el controlador determina STOP o ERROR,
+detener todo el flujo.
+
+No ejecutar UI/UX hasta que SECURITY apruebe
+la implementacion del intento vigente.
+
+## Etapa 6 - UI/UX
+
+### Condiciones de entrada
+
+Continuar solamente si:
+
+- CODE finalizo correctamente.
+- SECURITY emitio PASS.
+- La tarea esta en SECURITY/pending.
+- No existen bloqueos pendientes.
+
+### Determinacion de necesidad
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-ux.mjs" start "<task_id>"
+
+Interpretar el resultado JSON.
+
+La decision del controlador es vinculante.
+
+Si devuelve SKIPPED:
+
+- Verificar UI_UX/pending.
+- Registrar que no se invoco al especialista.
+- Informar los motivos de la omision.
+- Detener el flujo antes de QA.
+
+Si devuelve REQUIRED:
+
+- Verificar UI_UX/running.
+- Conservar la ruta de ui-ux-snapshot.json.
+- Continuar a Delegacion.
+
+Si devuelve ERROR:
+
+- Informar el error.
+- Detener el flujo.
+
+No decidir manualmente omitir la auditoria.
+
+### Delegacion
+
+Invocar mediante Agent al subagente:
+
+   software-factory:ui-ux
+
+Proporcionarle:
+
+- Identificador de tarea.
+- Directorio raiz del proyecto.
+- Ruta absoluta de task.json.
+- Ruta absoluta de plan.md.
+- Ruta absoluta de code.json.
+- Ruta absoluta de security.json.
+- Ruta absoluta de ui-ux-snapshot.json.
+- Politica policies/ui-ux.json.
+
+Solicitar una auditoria estatica independiente
+de la experiencia de usuario.
+
+Esperar el resultado del especialista.
+
+No realizar la auditoria en su lugar.
+
+### Persistencia
+
+Guardar el objeto JSON devuelto por UI/UX en:
+
+   .factory/tasks/<task_id>/ui-ux-report.json
+
+Utilizar Write.
+
+No modificar severidades.
+No eliminar hallazgos.
+No ocultar limitaciones.
+No alterar evidencias.
+
+### Finalizacion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-ux.mjs" finalize "<task_id>"
+
+Interpretar el resultado.
+
+Si devuelve PASS:
+
+- Verificar UI_UX/pending.
+- Informar el resultado.
+- Detener el flujo antes de QA.
+
+Si devuelve BLOCK:
+
+- Informar los hallazgos bloqueantes.
+- Informar problemas de cobertura o integridad.
+- Detener el flujo.
+
+Si devuelve ERROR:
+
+- Informar el error.
+- Detener el flujo.
+
+Si ocurre un error inesperado y la tarea
+permanece en UI_UX/running, intentar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" UI_UX failed
+
+Informar cualquier error de actualizacion.
+
+### Restricciones
+
+No modificar codigo durante UI/UX.
+No corregir hallazgos automaticamente.
+No volver a invocar CODE.
+No modificar politicas.
+No omitir la auditoria cuando sea requerida.
+No avanzar a QA.
 
 ## Resultado final
 
@@ -518,6 +646,15 @@ Informar:
 - Hallazgos bloqueantes de la ultima auditoria.
 - Motivo de finalizacion del circuito.
 - Directorio de intentos archivados.
+- UI/UX requerido: si o no.
+- Motivos de la decision.
+- Especialista UI/UX ejecutado: si o no.
+- Resultado UI/UX: PASS, SKIPPED, BLOCK o ERROR.
+- Archivos de interfaz detectados.
+- Hallazgos por severidad, si corresponde.
+- Hallazgos bloqueantes.
+- Limitaciones de la auditoria.
+- Resultado de integridad.
 
 No declarar la tarea completada ni aprobada
 para integracion en MAIN.
@@ -533,8 +670,11 @@ QA y REVIEWER aun estan pendientes.
 - No ejecutar commits.
 - No realizar merges.
 - No invocar Codex.
-- No invocar agentes distintos de Architect, CODE
-  y SECURITY.
+- No invocar agentes distintos de Architect,
+  CODE, SECURITY y UI/UX.
+- No modificar codigo despues de SECURITY
+  fuera del circuito de autocorreccion autorizado.
+- No omitir UI/UX sin decision del controlador.
 - No ejecutar pruebas ni codigo de la aplicacion.
 - No ignorar errores.
 - No avanzar a etapas no implementadas.
@@ -552,5 +692,8 @@ QA y REVIEWER aun estan pendientes.
 - No sobrescribir informes archivados.
 - No continuar ante errores de integridad.
 
-Finalizar despues de SECURITY o detectar un bloqueo
-o error.
+Finalizar despues de UI/UX o detectar
+un bloqueo o error.
+
+QA, REVIEWER, RISK_ASSESSOR y MAIN
+todavia no estan implementados.

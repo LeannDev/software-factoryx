@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "execution": "conditional",
+  "allow_code_modifications": false,
+  "block_on_incomplete_audit": true,
+  "interface_extensions": [
+    ".html",
+    ".htm",
+    ".css",
+    ".scss",
+    ".sass",
+    ".less",
+    ".jsx",
+    ".tsx",
+    ".vue",
+    ".svelte",
+    ".astro"
+  ],
+  "interface_path_segments": [
+    "components",
+    "views",
+    "pages",
+    "layouts",
+    "templates",
+    "frontend",
+    "ui",
+    "styles"
+  ],
+  "allowed_severities": [
+    "CRITICAL",
+    "HIGH",
+    "MEDIUM",
+    "LOW",
+    "INFO"
+  ],
+  "blocking_severities": [
+    "CRITICAL",
+    "HIGH"
+  ]
+}
