@@ -40,6 +40,7 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 - CODE
 - SECURITY
 - UI/UX
+- QA
 
 No ejecutar etapas que aun no esten implementadas.
 
@@ -525,7 +526,8 @@ Si devuelve SKIPPED:
 - Verificar UI_UX/pending.
 - Registrar que no se invoco al especialista.
 - Informar los motivos de la omision.
-- Detener el flujo antes de QA.
+- Continuar automaticamente a QA.
+- No solicitar aprobacion humana.
 
 Si devuelve REQUIRED:
 
@@ -589,7 +591,8 @@ Si devuelve PASS:
 
 - Verificar UI_UX/pending.
 - Informar el resultado.
-- Detener el flujo antes de QA.
+- Continuar automaticamente a QA.
+- No solicitar aprobacion humana.
 
 Si devuelve BLOCK:
 
@@ -616,7 +619,125 @@ No corregir hallazgos automaticamente.
 No volver a invocar CODE.
 No modificar politicas.
 No omitir la auditoria cuando sea requerida.
-No avanzar a QA.
+
+## Etapa 7 - QA
+
+### Condiciones de entrada
+
+Continuar solamente si:
+
+- CODE finalizo correctamente.
+- SECURITY emitio PASS.
+- UI/UX emitio PASS o SKIPPED.
+- La tarea esta en UI_UX/pending.
+- No existen bloqueos pendientes.
+
+### Ejecucion determinista
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/qa.mjs" start "<task_id>"
+
+Interpretar el resultado JSON.
+
+No ejecutar directamente comandos de pruebas.
+El controlador es responsable de la ejecucion.
+
+Si devuelve BLOCK:
+
+- Informar los errores de sintaxis o pruebas.
+- Informar problemas de integridad.
+- No invocar al agente QA.
+- Detener el flujo.
+
+Si devuelve ERROR:
+
+- Informar el error.
+- Detener el flujo.
+
+Si devuelve REVIEW_REQUIRED:
+
+- Verificar QA/running.
+- Conservar la ruta de qa-execution.json.
+- Continuar a Delegacion.
+
+### Delegacion
+
+Invocar mediante Agent al subagente:
+
+   software-factory:qa
+
+Proporcionarle:
+
+- Identificador de tarea.
+- Directorio raiz del proyecto.
+- Ruta absoluta de task.json.
+- Ruta absoluta de plan.md.
+- Ruta absoluta de code.json.
+- Ruta absoluta de security.json.
+- Ruta absoluta de ui-ux.json.
+- Ruta absoluta de qa-snapshot.json.
+- Ruta absoluta de qa-execution.json.
+- Politica policies/qa.json.
+
+Solicitar una evaluacion independiente
+de calidad y criterios de aceptacion.
+
+Esperar el resultado.
+
+No realizar la evaluacion en lugar del agente.
+
+### Persistencia
+
+Guardar el objeto JSON devuelto por QA en:
+
+   .factory/tasks/<task_id>/qa-report.json
+
+Utilizar Write.
+
+No modificar resultados de pruebas.
+No alterar evidencias.
+No eliminar hallazgos.
+No ocultar limitaciones.
+
+### Finalizacion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/qa.mjs" finalize "<task_id>"
+
+Si devuelve PASS:
+
+- Verificar QA/pending.
+- Informar resultados.
+- Detener el flujo antes de REVIEWER.
+
+Si devuelve BLOCK:
+
+- Informar criterios no satisfechos.
+- Informar hallazgos bloqueantes.
+- Informar limitaciones.
+- Detener el flujo.
+
+Si devuelve ERROR:
+
+- Informar el error.
+- Detener el flujo.
+
+Si ocurre un error inesperado y la tarea
+permanece en QA/running, intentar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" QA failed
+
+### Restricciones
+
+No modificar codigo.
+No ejecutar comandos fuera del controlador.
+No instalar dependencias.
+No utilizar navegador.
+No realizar correcciones automaticas.
+No volver a invocar CODE.
+No avanzar a REVIEWER.
 
 ## Resultado final
 
@@ -659,7 +780,7 @@ Informar:
 No declarar la tarea completada ni aprobada
 para integracion en MAIN.
 
-QA y REVIEWER aun estan pendientes.
+REVIEWER aun esta pendiente.
 
 ## Restricciones
 
@@ -671,11 +792,16 @@ QA y REVIEWER aun estan pendientes.
 - No realizar merges.
 - No invocar Codex.
 - No invocar agentes distintos de Architect,
-  CODE, SECURITY y UI/UX.
+  CODE, SECURITY, UI/UX Y QA.
 - No modificar codigo despues de SECURITY
   fuera del circuito de autocorreccion autorizado.
 - No omitir UI/UX sin decision del controlador.
-- No ejecutar pruebas ni codigo de la aplicacion.
+- No ejecutar codigo ni pruebas directamente.
+- La ejecucion de pruebas solo esta permitida
+  mediante el controlador qa.mjs.
+- No modificar los resultados del runner.
+- No invocar herramientas de navegador
+  mientras el perfil browser este deshabilitado.
 - No ignorar errores.
 - No avanzar a etapas no implementadas.
 - No modificar directamente task.json.
@@ -692,8 +818,8 @@ QA y REVIEWER aun estan pendientes.
 - No sobrescribir informes archivados.
 - No continuar ante errores de integridad.
 
-Finalizar despues de UI/UX o detectar
+Finalizar despues de QA o detectar
 un bloqueo o error.
 
-QA, REVIEWER, RISK_ASSESSOR y MAIN
+REVIEWER, RISK_ASSESSOR y MAIN
 todavia no estan implementados.

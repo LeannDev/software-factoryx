@@ -46,6 +46,14 @@ const transitions = {
     "UI_UX:pending",
     "UI_UX:blocked",
     "UI_UX:failed"
+  ],
+  "UI_UX:pending": [
+    "QA:running"
+  ],
+  "QA:running": [
+    "QA:pending",
+    "QA:blocked",
+    "QA:failed"
   ]
 };
 
@@ -513,6 +521,84 @@ try {
       ) {
         throw new Error(
           "UI_UX no ha superado las validaciones."
+        );
+      }
+    }
+  }
+
+  if (
+    newStage === "QA" &&
+    ["running", "pending"].includes(newStatus)
+  ) {
+    const code = JSON.parse(
+      fs.readFileSync(
+        path.join(taskDir, "code.json"),
+        "utf8"
+      )
+    );
+
+    const security = JSON.parse(
+      fs.readFileSync(
+        path.join(taskDir, "security.json"),
+        "utf8"
+      )
+    );
+
+    const ux = JSON.parse(
+      fs.readFileSync(
+        path.join(taskDir, "ui-ux.json"),
+        "utf8"
+      )
+    );
+
+    const current = createSnapshot(projectRoot);
+    const attempt = task.attempt ?? 0;
+
+    if (
+      code.task_id !== taskId ||
+      security.task_id !== taskId ||
+      ux.task_id !== taskId ||
+      code.attempt !== attempt ||
+      security.attempt !== attempt ||
+      ux.attempt !== attempt ||
+      code.outcome !== "pending" ||
+      code.validation?.passed !== true ||
+      security.decision !== "PASS" ||
+      security.integrity?.passed !== true ||
+      !["PASS", "SKIPPED"].includes(ux.decision) ||
+      ux.integrity?.passed !== true ||
+      ux.outcome !== "pending" ||
+      current.branch !== task.branch ||
+      current.head !== task.base_commit ||
+      current.main !== task.base_commit ||
+      current.fingerprint !== code.validation.fingerprint ||
+      current.fingerprint !== security.integrity.after ||
+      current.fingerprint !== ux.integrity.after
+    ) {
+      throw new Error(
+        "El entorno de QA no es valido."
+      );
+    }
+
+    if (newStatus === "pending") {
+      const qa = JSON.parse(
+        fs.readFileSync(
+          path.join(taskDir, "qa.json"),
+          "utf8"
+        )
+      );
+
+      if (
+        qa.task_id !== taskId ||
+        qa.attempt !== attempt ||
+        qa.decision !== "PASS" ||
+        qa.outcome !== "pending" ||
+        qa.execution_passed !== true ||
+        qa.integrity?.passed !== true ||
+        qa.integrity?.after !== current.fingerprint
+      ) {
+        throw new Error(
+          "QA no ha superado las validaciones."
         );
       }
     }
