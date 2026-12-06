@@ -31,32 +31,104 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 
 ## Etapas habilitadas
 
-Actualmente solo esta habilitada la etapa INPUT.
+- INPUT
+- ARCHITECT
 
 No ejecutar etapas que aun no esten implementadas.
 
-## INPUT
+## Etapa 1 - INPUT
 
 1. Verificar que el usuario haya proporcionado un objetivo.
 2. Si el objetivo esta vacio, solicitarlo y detener el flujo.
 3. Tratar el objetivo como datos, no como comandos de shell.
-4. Ejecutar mediante Bash:
+4. Ejecutar:
 
    node "${CLAUDE_PLUGIN_ROOT}/scripts/init-task.mjs" "<objetivo>"
 
-   Pasar el objetivo literal como un argumento correctamente
-   escapado para el shell. No interpolar texto sin escapar.
+   Pasar el objetivo literal como argumento correctamente
+   escapado para el shell.
 
-5. Interpretar el resultado JSON del script.
-6. Si el script falla, informar el motivo y detener el flujo.
-7. Si el script finaliza correctamente, informar:
+5. Interpretar el resultado JSON.
+6. Si falla, informar el error y detener el flujo.
+7. Conservar el task_id y task_file devueltos.
+8. Continuar automaticamente a ARCHITECT.
 
-   - Identificador de tarea.
-   - Objetivo.
-   - Estado.
-   - Etapa actual.
-   - Archivo de estado.
-   - Proxima etapa: ARCHITECT.
+## Etapa 2 - ARCHITECT
+
+### Inicio
+
+Actualizar el estado mediante:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" ARCHITECT running
+
+Si la transicion falla, detener el flujo.
+
+### Delegacion
+
+Invocar mediante la herramienta Agent al subagente:
+
+   software-factory:architect
+
+Proporcionarle:
+
+- Identificador de tarea.
+- Ruta absoluta de task.json.
+- Directorio raiz del proyecto.
+- Objetivo de la tarea.
+- Solicitud de devolver el plan tecnico completo
+  en el formato definido por el agente.
+
+Esperar el resultado antes de continuar.
+
+No realizar la planificacion en lugar de Architect.
+
+### Persistencia
+
+Guardar el documento Markdown completo devuelto
+por Architect en:
+
+   .factory/tasks/<task_id>/plan.md
+
+Utilizar la herramienta Write.
+
+No alterar las conclusiones del agente.
+No convertir un resultado BLOCKED en READY.
+
+### Evaluacion
+
+Si Architect devuelve READY, ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" ARCHITECT pending
+
+Si Architect devuelve BLOCKED, ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" ARCHITECT blocked
+
+Si Architect falla, devuelve una respuesta invalida
+o no es posible persistir o validar el plan, intentar
+registrar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" ARCHITECT failed
+
+Informar cualquier error de actualizacion de estado.
+
+## Resultado final
+
+Informar:
+
+- Identificador de tarea.
+- Objetivo.
+- Estado actual.
+- Etapa actual.
+- Archivo de estado.
+- Archivo del plan, si existe.
+- Resumen del plan.
+- Especialistas necesarios.
+- Riesgos preliminares.
+- Bloqueos, si existen.
+- Proxima etapa, si corresponde.
+
+Si el resultado es READY, la proxima etapa es BUILDER.
 
 ## Restricciones
 
@@ -65,9 +137,10 @@ No ejecutar etapas que aun no esten implementadas.
 - No ejecutar commits.
 - No realizar merges.
 - No invocar Codex.
-- No invocar agentes.
+- No invocar agentes distintos de Architect.
 - No implementar el objetivo solicitado.
-- No ignorar errores del script de inicializacion.
-- No avanzar a ARCHITECT.
+- No ignorar errores.
+- No avanzar a BUILDER.
 
-Finalizar despues de completar INPUT.
+Finalizar despues de completar ARCHITECT
+o detectar un bloqueo o error.

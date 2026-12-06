@@ -1,0 +1,151 @@
+import fs from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+
+const transitions = {
+  "INPUT:pending": [
+    "ARCHITECT:running"
+  ],
+  "ARCHITECT:running": [
+    "ARCHITECT:pending",
+    "ARCHITECT:blocked",
+    "ARCHITECT:failed"
+  ]
+};
+
+try {
+  const [taskId, newStage, newStatus] = process.argv.slice(2);
+
+  if (!taskId || !newStage || !newStatus) {
+    throw new Error(
+      "Uso: update-task.mjs <task_id> <stage> <status>"
+    );
+  }
+
+  if (!/^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId)) {
+    throw new Error("Identificador de tarea invalido.");
+  }
+
+  const projectRoot = execFileSync(
+    "git",
+    ["rev-parse", "--show-toplevel"],
+    { encoding: "utf8" }
+  ).trim();
+
+  const taskDir = path.join(
+    projectRoot,
+    ".factory",
+    "tasks",
+    taskId
+  );
+
+  const taskFile = path.join(taskDir, "task.json");
+
+  const task = JSON.parse(
+    fs.readFileSync(taskFile, "utf8")
+  );
+
+  if (
+    task.schema_version !== 1 ||
+    task.task_id !== taskId
+  ) {
+    throw new Error("Archivo de tarea invalido.");
+  }
+
+  const current = `${task.stage}:${task.status}`;
+  const next = `${newStage}:${newStatus}`;
+
+  if (!transitions[current]?.includes(next)) {
+    throw new Error(
+      `Transicion no permitida: ${current} -> ${next}`
+    );
+  }
+
+  if (
+    newStage === "ARCHITECT" &&
+    ["pending", "blocked"].includes(newStatus)
+  ) {
+    const planFile = path.join(taskDir, "plan.md");
+
+    if (!fs.existsSync(planFile)) {
+      throw new Error("No existe plan.md.");
+    }
+
+    const plan = fs.readFileSync(planFile, "utf8");
+
+    const requiredSections = [
+      "Estado",
+      "Objetivo",
+      "Contexto del proyecto",
+      "Requisitos funcionales",
+      "Requisitos no funcionales",
+      "Alcance",
+      "Fuera de alcance",
+      "Archivos afectados",
+      "Especialistas necesarios",
+      "Plan de implementacion",
+      "Estrategia de pruebas",
+      "Criterios de aceptacion",
+      "Riesgos preliminares",
+      "Supuestos y bloqueos"
+    ];
+
+    const headings = plan
+      .split(/\r?\n/)
+      .filter(line => line.startsWith("## "))
+      .map(line => line.slice(3).trim());
+
+    for (const section of requiredSections) {
+      if (!headings.includes(section)) {
+        throw new Error(
+          `Falta una seccion del plan: ${section}`
+        );
+      }
+    }
+
+    const planStatus = plan.match(
+      /^## Estado[ \t]*\r?\n\s*(READY|BLOCKED)[ \t]*$/m
+    )?.[1];
+
+    const expected = newStatus === "pending"
+      ? "READY"
+      : "BLOCKED";
+
+    if (planStatus !== expected) {
+      throw new Error("El estado del plan no coincide.");
+    }
+  }
+
+  task.stage = newStage;
+  task.status = newStatus;
+  task.updated_at = new Date().toISOString();
+
+  const temporaryFile =
+    `${taskFile}.${randomUUID()}.tmp`;
+
+  fs.writeFileSync(
+    temporaryFile,
+    JSON.stringify(task, null, 2) + "\n",
+    { flag: "wx" }
+  );
+
+  fs.renameSync(temporaryFile, taskFile);
+
+  console.log(JSON.stringify({
+    success: true,
+    transition: {
+      from: current,
+      to: next
+    },
+    task
+  }, null, 2));
+
+} catch (error) {
+  console.error(JSON.stringify({
+    success: false,
+    error: error.message
+  }, null, 2));
+
+  process.exitCode = 1;
+}
