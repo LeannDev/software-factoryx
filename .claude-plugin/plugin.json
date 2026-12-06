@@ -1,0 +1,15 @@
+{
+  "name": "software-factory",
+  "version": "0.1.0",
+  "description": "Software Factory multiagente para el desarrollo, validacion e integracion automatizada de software.",
+  "author": {
+    "name": "Leansolo"
+  },
+  "keywords": [
+    "multi-agent",
+    "software-development",
+    "automation",
+    "security",
+    "quality-assurance"
+  ]
+}
