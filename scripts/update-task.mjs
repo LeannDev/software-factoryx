@@ -26,6 +26,14 @@ const transitions = {
     "CODE:pending",
     "CODE:blocked",
     "CODE:failed"
+  ],
+  "CODE:pending": [
+    "SECURITY:running"
+  ],
+  "SECURITY:running": [
+    "SECURITY:pending",
+    "SECURITY:blocked",
+    "SECURITY:failed"
   ]
 };
 
@@ -184,7 +192,7 @@ try {
 
     task.branch = expectedBranch;
   }
-  
+
   if (
     newStage === "CODE" &&
     ["running", "pending"].includes(newStatus)
@@ -264,7 +272,72 @@ try {
       }
     }
   }
-  
+
+  if (
+    newStage === "SECURITY" &&
+    ["running", "pending"].includes(newStatus)
+  ) {
+    const code = JSON.parse(
+      fs.readFileSync(
+        path.join(taskDir, "code.json"),
+        "utf8"
+      )
+    );
+
+    const currentBranch = execFileSync(
+      "git",
+      ["branch", "--show-current"],
+      { encoding: "utf8", cwd: projectRoot }
+    ).trim();
+
+    const head = execFileSync(
+      "git",
+      ["rev-parse", "HEAD"],
+      { encoding: "utf8", cwd: projectRoot }
+    ).trim();
+
+    const main = execFileSync(
+      "git",
+      ["rev-parse", "main"],
+      { encoding: "utf8", cwd: projectRoot }
+    ).trim();
+
+    if (
+      code.task_id !== taskId ||
+      code.status !== "IMPLEMENTED" ||
+      code.outcome !== "pending" ||
+      code.validation?.passed !== true ||
+      task.branch !== `factory/${taskId}` ||
+      currentBranch !== task.branch ||
+      head !== task.base_commit ||
+      main !== task.base_commit
+    ) {
+      throw new Error(
+        "El entorno de SECURITY no es valido."
+      );
+    }
+
+    if (newStatus === "pending") {
+      const security = JSON.parse(
+        fs.readFileSync(
+          path.join(taskDir, "security.json"),
+          "utf8"
+        )
+      );
+
+      if (
+        security.task_id !== taskId ||
+        security.decision !== "PASS" ||
+        security.outcome !== "pending" ||
+        security.integrity?.passed !== true
+      ) {
+        throw new Error(
+          "SECURITY no ha superado las validaciones."
+        );
+      }
+    }
+  }
+
   task.stage = newStage;
   task.status = newStatus;
   task.updated_at = new Date().toISOString();

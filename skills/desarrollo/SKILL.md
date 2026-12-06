@@ -24,10 +24,13 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 1. INPUT
 2. ARCHITECT
 3. BUILDER
-4. QA
-5. REVIEWER
-6. RISK_ASSESSOR
-7. MAIN
+4. CODE
+5. SECURITY
+6. UI/UX
+7. QA
+8. REVIEWER
+9. RISK_ASSESSOR
+10. MAIN
 
 ## Etapas habilitadas
 
@@ -35,6 +38,7 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 - ARCHITECT
 - BUILDER
 - CODE
+- SECURITY
 
 No ejecutar etapas que aun no esten implementadas.
 
@@ -157,18 +161,26 @@ Si el script finaliza correctamente:
 
 Leer la seccion Especialistas necesarios de plan.md.
 
-CODE es el unico especialista de implementacion
-actualmente habilitado.
+CODE es el especialista de implementacion habilitado.
 
-Si el plan requiere SECURITY o UI/UX como condiciones
-indispensables para implementar, informar el bloqueo
-y detener el flujo antes de iniciar CODE.
+SECURITY esta habilitado como auditor independiente
+de solo lectura despues de CODE.
+
+Si el plan requiere intervencion especializada
+de SECURITY durante la implementacion, evaluar si
+CODE puede implementar el plan sin sustituir
+las responsabilidades de auditoria.
+
+Si requiere capacidades aun no implementadas,
+informar el bloqueo y detener el flujo.
+
+UI/UX aun no esta implementado.
 
 Si el plan requiere CODE y el entorno esta preparado,
 continuar automaticamente a CODE.
 
-No sustituir especialistas no implementados.
 No implementar codigo directamente.
+No sustituir especialistas no implementados.
 
 ## Etapa 4 - CODE
 
@@ -254,9 +266,123 @@ No realizar reintentos automaticos.
 
 ### Finalizacion
 
-SECURITY, UI/UX y QA aun no estan implementados.
+Si CODE finalizo correctamente y la tarea
+se encuentra en CODE/pending, continuar
+automaticamente a SECURITY.
 
-Detener el flujo despues de CODE.
+SECURITY es obligatorio para todas las tareas
+que produzcan modificaciones de codigo.
+
+No solicitar aprobacion humana para iniciar
+la auditoria.
+
+Si CODE no finalizo correctamente, detener el flujo.
+
+## Etapa 5 - SECURITY
+
+### Condiciones de entrada
+
+Continuar solamente si:
+
+- CODE finalizo correctamente.
+- La tarea esta en CODE/pending.
+- La validacion de cambios fue exitosa.
+- No existen bloqueos pendientes.
+
+### Inicio
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/security.mjs" start "<task_id>"
+
+Interpretar el resultado JSON.
+
+Si el script falla, informar el error
+y detener el flujo.
+
+### Delegacion
+
+Invocar mediante Agent al subagente:
+
+   software-factory:security
+
+Proporcionarle:
+
+- Identificador de tarea.
+- Directorio raiz del proyecto.
+- Ruta absoluta de task.json.
+- Ruta absoluta de plan.md.
+- Ruta absoluta de build.json.
+- Ruta absoluta de code.json.
+- Ruta absoluta de security-snapshot.json.
+- Politica policies/security.json.
+
+Solicitar una auditoria independiente de todos
+los archivos incluidos en el snapshot.
+
+Esperar el resultado.
+
+No realizar la auditoria en lugar del especialista.
+
+### Persistencia
+
+Guardar el objeto JSON devuelto por SECURITY en:
+
+   .factory/tasks/<task_id>/security-report.json
+
+Utilizar Write.
+
+No modificar severidades.
+No eliminar hallazgos.
+No alterar evidencias.
+No ocultar limitaciones.
+No convertir una auditoria incompleta en completa.
+
+### Finalizacion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/security.mjs" finalize "<task_id>"
+
+Interpretar el resultado JSON.
+
+La decision del script es vinculante para el flujo.
+
+Si la decision es PASS:
+
+- Verificar SECURITY/pending.
+- Informar el resultado.
+- Detener el flujo antes de UI/UX.
+
+Si la decision es BLOCK:
+
+- Informar los hallazgos bloqueantes.
+- Informar problemas de integridad o cobertura.
+- Verificar SECURITY/blocked.
+- Detener el flujo.
+
+Si la decision es ERROR:
+
+- Informar el error.
+- Detener el flujo.
+
+Si ocurre un error inesperado y la tarea
+permanece en SECURITY/running, intentar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" SECURITY failed
+
+Informar cualquier error de actualizacion.
+
+### Restricciones de SECURITY
+
+No corregir vulnerabilidades automaticamente.
+No volver a invocar CODE.
+No modificar el codigo durante la auditoria.
+No modificar politicas.
+No ignorar hallazgos bloqueantes.
+No avanzar a UI/UX.
+
+El circuito de autocorreccion aun no esta habilitado.
 
 ## Resultado final
 
@@ -268,39 +394,42 @@ Informar:
 - Etapa actual.
 - Commit base.
 - Rama de trabajo.
-- Archivo task.json.
-- Archivo plan.md.
-- Archivo build.json.
-- Archivo code.json, si existe.
+- Resumen del plan.
 - Resumen de implementacion.
-- Archivos realmente modificados.
-- Resultado de la politica de cambios.
-- Pruebas creadas.
-- Pruebas ejecutadas: no.
-- Advertencias.
-- Bloqueos o errores.
+- Archivos modificados.
+- Resultado de validacion de CODE.
+- Resultado de SECURITY.
+- Cantidad de hallazgos por severidad.
+- Hallazgos bloqueantes.
+- Resultado del control de integridad.
+- Archivos de informes generados.
+- Advertencias y limitaciones.
+- Proxima etapa, si corresponde.
 
-No declarar la tarea completada ni aprobada.
+No declarar la tarea completada ni aprobada
+para integracion en MAIN.
 
-Indicar que quedan pendientes las siguientes
-etapas de validacion.
+QA y REVIEWER aun estan pendientes.
 
 ## Restricciones
 
 - No modificar codigo fuente directamente.
 - Delegar la implementacion exclusivamente a CODE.
+- Delegar la auditoria exclusivamente a SECURITY.
 - No crear ramas fuera de prepare-builder.mjs.
 - No ejecutar commits.
 - No realizar merges.
 - No invocar Codex.
-- No invocar agentes distintos de Architect y CODE.
+- No invocar agentes distintos de Architect, CODE
+  y SECURITY.
 - No ejecutar pruebas ni codigo de la aplicacion.
 - No ignorar errores.
 - No avanzar a etapas no implementadas.
 - No modificar directamente task.json.
 - No eliminar ramas.
 - No revertir cambios automaticamente.
-- No modificar las politicas durante una tarea.
+- No modificar politicas durante una tarea.
+- No realizar reintentos automaticos.
 
-Finalizar despues de CODE o detectar un bloqueo
+Finalizar despues de SECURITY o detectar un bloqueo
 o error.
