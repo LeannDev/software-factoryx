@@ -11,6 +11,13 @@ const transitions = {
     "ARCHITECT:pending",
     "ARCHITECT:blocked",
     "ARCHITECT:failed"
+  ],
+  "ARCHITECT:pending": [
+    "BUILDER:running"
+  ],
+  "BUILDER:running": [
+    "BUILDER:pending",
+    "BUILDER:failed"
   ]
 };
 
@@ -63,9 +70,16 @@ try {
   }
 
   if (
-    newStage === "ARCHITECT" &&
-    ["pending", "blocked"].includes(newStatus)
+    (
+      newStage === "ARCHITECT" &&
+      ["pending", "blocked"].includes(newStatus)
+    ) ||
+    (
+      newStage === "BUILDER" &&
+      newStatus === "running"
+    )
   ) {
+
     const planFile = path.join(taskDir, "plan.md");
 
     if (!fs.existsSync(planFile)) {
@@ -108,13 +122,59 @@ try {
       /^## Estado[ \t]*\r?\n\s*(READY|BLOCKED)[ \t]*$/m
     )?.[1];
 
-    const expected = newStatus === "pending"
-      ? "READY"
-      : "BLOCKED";
+    const expected = newStatus === "blocked"
+      ? "BLOCKED"
+      : "READY";
 
     if (planStatus !== expected) {
       throw new Error("El estado del plan no coincide.");
     }
+  }
+
+  if (
+    newStage === "BUILDER" &&
+    newStatus === "pending"
+  ) {
+    const expectedBranch = `factory/${taskId}`;
+    const buildFile = path.join(taskDir, "build.json");
+
+    const build = JSON.parse(
+      fs.readFileSync(buildFile, "utf8")
+    );
+
+    const currentBranch = execFileSync(
+      "git",
+      ["branch", "--show-current"],
+      { encoding: "utf8", cwd: projectRoot }
+    ).trim();
+
+    const currentCommit = execFileSync(
+      "git",
+      ["rev-parse", "HEAD"],
+      { encoding: "utf8", cwd: projectRoot }
+    ).trim();
+
+    const changes = execFileSync(
+      "git",
+      ["status", "--porcelain"],
+      { encoding: "utf8", cwd: projectRoot }
+    ).trim();
+
+    if (
+      build.task_id !== taskId ||
+      build.branch !== expectedBranch ||
+      build.base_commit !== task.base_commit ||
+      build.status !== "prepared" ||
+      currentBranch !== expectedBranch ||
+      currentCommit !== task.base_commit ||
+      changes
+    ) {
+      throw new Error(
+        "El entorno de BUILDER no es valido."
+      );
+    }
+
+    task.branch = expectedBranch;
   }
 
   task.stage = newStage;

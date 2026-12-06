@@ -33,6 +33,7 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 
 - INPUT
 - ARCHITECT
+- BUILDER
 
 No ejecutar etapas que aun no esten implementadas.
 
@@ -112,6 +113,60 @@ registrar:
 
 Informar cualquier error de actualizacion de estado.
 
+## Etapa 3 - BUILDER
+
+### Condiciones de entrada
+
+Continuar automaticamente a BUILDER solamente si:
+
+- ARCHITECT ha finalizado correctamente.
+- El plan tiene estado READY.
+- La tarea se encuentra en ARCHITECT/pending.
+- No existen bloqueos ni errores pendientes.
+
+Si alguna condicion no se cumple, detener el flujo.
+
+### Preparacion del entorno
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-builder.mjs" "<task_id>"
+
+Interpretar el resultado JSON del script.
+
+No crear ramas mediante comandos Git independientes.
+El script es responsable de preparar y validar el entorno.
+
+Si el script falla:
+
+- Informar el error.
+- Informar si se creo una rama.
+- Informar cualquier error de actualizacion del estado.
+- No eliminar ramas.
+- No reintentar automaticamente.
+- Detener el flujo.
+
+Si el script finaliza correctamente:
+
+- Conservar la rama devuelta.
+- Conservar la ruta de build.json.
+- Verificar que la tarea este en BUILDER/pending.
+
+### Coordinacion de especialistas
+
+Leer la seccion Especialistas necesarios de plan.md.
+
+Informar los especialistas que deberan intervenir.
+
+Actualmente CODE, SECURITY y UI/UX no estan
+implementados.
+
+No invocarlos.
+No sustituirlos.
+No implementar el objetivo.
+
+Finalizar despues de preparar el entorno de BUILDER.
+
 ## Resultado final
 
 Informar:
@@ -120,27 +175,33 @@ Informar:
 - Objetivo.
 - Estado actual.
 - Etapa actual.
+- Commit base.
+- Rama de trabajo, si existe.
 - Archivo de estado.
 - Archivo del plan, si existe.
+- Archivo build.json, si existe.
 - Resumen del plan.
 - Especialistas necesarios.
 - Riesgos preliminares.
-- Bloqueos, si existen.
+- Bloqueos o errores, si existen.
 - Proxima etapa, si corresponde.
 
-Si el resultado es READY, la proxima etapa es BUILDER.
+Si BUILDER finalizo correctamente, la proxima
+etapa es CODE.
 
 ## Restricciones
 
 - No modificar codigo fuente.
-- No crear ramas.
+- No crear ramas fuera de prepare-builder.mjs.
 - No ejecutar commits.
 - No realizar merges.
 - No invocar Codex.
 - No invocar agentes distintos de Architect.
 - No implementar el objetivo solicitado.
 - No ignorar errores.
-- No avanzar a BUILDER.
+- No avanzar a CODE.
+- No modificar directamente task.json.
+- No eliminar ramas.
 
-Finalizar despues de completar ARCHITECT
-o detectar un bloqueo o error.
+Finalizar despues de completar la preparacion
+de BUILDER o detectar un bloqueo o error.
