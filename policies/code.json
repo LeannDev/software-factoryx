@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "allowed_prefixes": [
+    "src/",
+    "tests/"
+  ],
+  "allow_file_deletion": false,
+  "allow_symbolic_links": false,
+  "allow_executable_files": false,
+  "require_changes": true,
+  "max_changed_files": 20,
+  "max_file_bytes": 262144
+}

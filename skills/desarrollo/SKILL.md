@@ -34,6 +34,7 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 - INPUT
 - ARCHITECT
 - BUILDER
+- CODE
 
 No ejecutar etapas que aun no esten implementadas.
 
@@ -156,16 +157,106 @@ Si el script finaliza correctamente:
 
 Leer la seccion Especialistas necesarios de plan.md.
 
-Informar los especialistas que deberan intervenir.
+CODE es el unico especialista de implementacion
+actualmente habilitado.
 
-Actualmente CODE, SECURITY y UI/UX no estan
-implementados.
+Si el plan requiere SECURITY o UI/UX como condiciones
+indispensables para implementar, informar el bloqueo
+y detener el flujo antes de iniciar CODE.
 
-No invocarlos.
-No sustituirlos.
-No implementar el objetivo.
+Si el plan requiere CODE y el entorno esta preparado,
+continuar automaticamente a CODE.
 
-Finalizar despues de preparar el entorno de BUILDER.
+No sustituir especialistas no implementados.
+No implementar codigo directamente.
+
+## Etapa 4 - CODE
+
+### Condiciones de entrada
+
+Continuar solamente si:
+
+- BUILDER finalizo correctamente.
+- La tarea esta en BUILDER/pending.
+- El plan requiere implementacion de codigo.
+- Existe una rama de trabajo asignada.
+- No existen bloqueos pendientes.
+
+### Inicio
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" CODE running
+
+Si falla, detener el flujo.
+
+### Delegacion
+
+Invocar mediante Agent al subagente:
+
+   software-factory:code
+
+Proporcionarle:
+
+- Identificador de tarea.
+- Directorio raiz del proyecto.
+- Ruta absoluta de task.json.
+- Ruta absoluta de plan.md.
+- Ruta absoluta de build.json.
+- Rama asignada.
+- Politica de modificacion de archivos.
+
+Informar que solo puede modificar archivos
+dentro de src/ y tests/.
+
+No puede eliminar archivos, modificar configuraciones
+ni crear archivos ejecutables o enlaces simbolicos.
+
+Esperar el resultado.
+
+No implementar codigo en lugar del especialista.
+
+### Persistencia
+
+Guardar el objeto JSON devuelto por CODE en:
+
+   .factory/tasks/<task_id>/code-report.json
+
+Utilizar Write.
+
+No alterar las conclusiones del especialista.
+No ocultar bloqueos ni errores.
+
+### Validacion y finalizacion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/finalize-code.mjs" "<task_id>"
+
+Interpretar el resultado.
+
+Si finaliza correctamente, verificar que la tarea
+se encuentre en CODE/pending.
+
+Si devuelve blocked o failed, informar el resultado
+y detener el flujo.
+
+Si ocurre un error inesperado y la tarea permanece
+en CODE/running, intentar registrar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" CODE failed
+
+Informar cualquier error de actualizacion.
+
+No corregir automaticamente las infracciones.
+No eliminar los cambios.
+No realizar reintentos automaticos.
+
+### Finalizacion
+
+SECURITY, UI/UX y QA aun no estan implementados.
+
+Detener el flujo despues de CODE.
 
 ## Resultado final
 
@@ -176,32 +267,40 @@ Informar:
 - Estado actual.
 - Etapa actual.
 - Commit base.
-- Rama de trabajo, si existe.
-- Archivo de estado.
-- Archivo del plan, si existe.
-- Archivo build.json, si existe.
-- Resumen del plan.
-- Especialistas necesarios.
-- Riesgos preliminares.
-- Bloqueos o errores, si existen.
-- Proxima etapa, si corresponde.
+- Rama de trabajo.
+- Archivo task.json.
+- Archivo plan.md.
+- Archivo build.json.
+- Archivo code.json, si existe.
+- Resumen de implementacion.
+- Archivos realmente modificados.
+- Resultado de la politica de cambios.
+- Pruebas creadas.
+- Pruebas ejecutadas: no.
+- Advertencias.
+- Bloqueos o errores.
 
-Si BUILDER finalizo correctamente, la proxima
-etapa es CODE.
+No declarar la tarea completada ni aprobada.
+
+Indicar que quedan pendientes las siguientes
+etapas de validacion.
 
 ## Restricciones
 
-- No modificar codigo fuente.
+- No modificar codigo fuente directamente.
+- Delegar la implementacion exclusivamente a CODE.
 - No crear ramas fuera de prepare-builder.mjs.
 - No ejecutar commits.
 - No realizar merges.
 - No invocar Codex.
-- No invocar agentes distintos de Architect.
-- No implementar el objetivo solicitado.
+- No invocar agentes distintos de Architect y CODE.
+- No ejecutar pruebas ni codigo de la aplicacion.
 - No ignorar errores.
-- No avanzar a CODE.
+- No avanzar a etapas no implementadas.
 - No modificar directamente task.json.
 - No eliminar ramas.
+- No revertir cambios automaticamente.
+- No modificar las politicas durante una tarea.
 
-Finalizar despues de completar la preparacion
-de BUILDER o detectar un bloqueo o error.
+Finalizar despues de CODE o detectar un bloqueo
+o error.

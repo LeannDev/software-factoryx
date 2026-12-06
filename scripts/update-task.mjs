@@ -18,6 +18,14 @@ const transitions = {
   "BUILDER:running": [
     "BUILDER:pending",
     "BUILDER:failed"
+  ],
+  "BUILDER:pending": [
+    "CODE:running"
+  ],
+  "CODE:running": [
+    "CODE:pending",
+    "CODE:blocked",
+    "CODE:failed"
   ]
 };
 
@@ -176,7 +184,87 @@ try {
 
     task.branch = expectedBranch;
   }
+  
+  if (
+    newStage === "CODE" &&
+    ["running", "pending"].includes(newStatus)
+  ) {
+    const expectedBranch = `factory/${taskId}`;
 
+    const build = JSON.parse(
+      fs.readFileSync(
+        path.join(taskDir, "build.json"),
+        "utf8"
+      )
+    );
+
+    const currentBranch = execFileSync(
+      "git",
+      ["branch", "--show-current"],
+      { encoding: "utf8", cwd: projectRoot }
+    ).trim();
+
+    const currentCommit = execFileSync(
+      "git",
+      ["rev-parse", "HEAD"],
+      { encoding: "utf8", cwd: projectRoot }
+    ).trim();
+
+    const mainCommit = execFileSync(
+      "git",
+      ["rev-parse", "main"],
+      { encoding: "utf8", cwd: projectRoot }
+    ).trim();
+
+    if (
+      task.branch !== expectedBranch ||
+      build.task_id !== taskId ||
+      build.branch !== expectedBranch ||
+      build.base_commit !== task.base_commit ||
+      build.status !== "prepared" ||
+      currentBranch !== expectedBranch ||
+      currentCommit !== task.base_commit ||
+      mainCommit !== task.base_commit
+    ) {
+      throw new Error(
+        "El entorno de CODE no es valido."
+      );
+    }
+
+    if (newStatus === "running") {
+      const changes = execFileSync(
+        "git",
+        ["status", "--porcelain"],
+        { encoding: "utf8", cwd: projectRoot }
+      ).trim();
+
+      if (changes) {
+        throw new Error(
+          "CODE debe comenzar con el repositorio limpio."
+        );
+      }
+    }
+
+    if (newStatus === "pending") {
+      const report = JSON.parse(
+        fs.readFileSync(
+          path.join(taskDir, "code.json"),
+          "utf8"
+        )
+      );
+
+      if (
+        report.task_id !== taskId ||
+        report.status !== "IMPLEMENTED" ||
+        report.validation?.passed !== true
+      ) {
+        throw new Error(
+          "El resultado de CODE no es valido."
+        );
+      }
+    }
+  }
+  
   task.stage = newStage;
   task.status = newStatus;
   task.updated_at = new Date().toISOString();
