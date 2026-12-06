@@ -152,6 +152,7 @@ try {
   }
 
   const result = {
+    attempt: task.attempt ?? 0,
     schema_version: 1,
     task_id: taskId,
     agent: "software-factory:code",
@@ -186,6 +187,7 @@ try {
 
   build.results.push({
     specialist: "CODE",
+    attempt: task.attempt ?? 0,
     outcome: finalStatus,
     report: "code.json",
     finished_at: new Date().toISOString()

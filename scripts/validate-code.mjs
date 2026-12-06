@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createSnapshot } from "./lib/integrity.mjs";
 
 function git(args) {
   return execFileSync("git", args, {
@@ -71,7 +72,7 @@ try {
   const main = git(["rev-parse", "main"]).trim();
 
   if (branch !== `factory/${taskId}` ||
-      branch !== task.branch) {
+    branch !== task.branch) {
     violations.push("Rama de trabajo incorrecta.");
   }
 
@@ -193,7 +194,89 @@ try {
     );
   }
 
+  const snapshot = violations.length === 0
+    ? createSnapshot(projectRoot)
+    : null;
+
+  if ((task.attempt ?? 0) > 0) {
+    const fixPlan = JSON.parse(
+      fs.readFileSync(
+        path.join(taskDir, "fix-plan.json"),
+        "utf8"
+      )
+    );
+
+    const remediation = JSON.parse(
+      fs.readFileSync(
+        path.join(taskDir, "remediation.json"),
+        "utf8"
+      )
+    );
+
+    const remediationPolicyRaw = fs.readFileSync(
+      path.join(
+        pluginRoot,
+        "policies",
+        "remediation.json"
+      )
+    );
+
+    const { sha256 } = await import(
+      "./lib/integrity.mjs"
+    );
+
+    if (
+      fixPlan.task_id !== taskId ||
+      fixPlan.attempt !== task.attempt ||
+      remediation.task_id !== taskId ||
+      remediation.status !== "in_progress" ||
+      remediation.retries_used !== task.attempt ||
+      fixPlan.previous_fingerprint !==
+      remediation.previous_fingerprint ||
+      !Array.isArray(fixPlan.allowed_files)
+    ) {
+      violations.push(
+        "Contexto de correccion invalido."
+      );
+    }
+
+    if (
+      remediation.policy_sha256 !==
+      sha256(remediationPolicyRaw)
+    ) {
+      violations.push(
+        "La politica de autocorreccion fue modificada."
+      );
+    }
+
+    const allowedFiles = new Set(
+      fixPlan.allowed_files ?? []
+    );
+
+    for (const item of changedFiles) {
+      if (!allowedFiles.has(item.file)) {
+        violations.push(
+          `Archivo fuera de la correccion autorizada: ${item.file}`
+        );
+      }
+    }
+
+    if (
+      !snapshot ||
+      snapshot.fingerprint ===
+      fixPlan.previous_fingerprint
+    ) {
+      violations.push(
+        "La correccion no produjo cambios reales."
+      );
+    }
+  }
+
   const result = {
+    attempt: task.attempt ?? 0,
+    fingerprint: violations.length === 0
+      ? snapshot?.fingerprint ?? null
+      : null,
     schema_version: 1,
     task_id: taskId,
     passed: violations.length === 0,

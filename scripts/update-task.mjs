@@ -34,6 +34,9 @@ const transitions = {
     "SECURITY:pending",
     "SECURITY:blocked",
     "SECURITY:failed"
+  ],
+  "SECURITY:blocked": [
+    "CODE:running"
   ]
 };
 
@@ -240,16 +243,84 @@ try {
     }
 
     if (newStatus === "running") {
-      const changes = execFileSync(
-        "git",
-        ["status", "--porcelain"],
-        { encoding: "utf8", cwd: projectRoot }
-      ).trim();
-
-      if (changes) {
-        throw new Error(
-          "CODE debe comenzar con el repositorio limpio."
+      if (
+        task.stage === "SECURITY" &&
+        task.status === "blocked"
+      ) {
+        const remediation = JSON.parse(
+          fs.readFileSync(
+            path.join(taskDir, "remediation.json"),
+            "utf8"
+          )
         );
+
+        const fixPlan = JSON.parse(
+          fs.readFileSync(
+            path.join(taskDir, "fix-plan.json"),
+            "utf8"
+          )
+        );
+
+        if (
+          remediation.task_id !== taskId ||
+          remediation.status !== "authorized" ||
+          !Number.isInteger(remediation.retries_used) ||
+          remediation.retries_used < 1 ||
+          remediation.retries_used > 2 ||
+          fixPlan.task_id !== taskId ||
+          fixPlan.attempt !== remediation.retries_used ||
+          fixPlan.previous_fingerprint !==
+          remediation.previous_fingerprint
+        ) {
+          throw new Error(
+            "Correccion no autorizada."
+          );
+        }
+
+        const previousAttempt = String(
+          remediation.retries_used - 1
+        ).padStart(3, "0");
+
+        const previousSecurity = JSON.parse(
+          fs.readFileSync(
+            path.join(
+              taskDir,
+              "attempts",
+              previousAttempt,
+              "security.json"
+            ),
+            "utf8"
+          )
+        );
+
+        if (
+          previousSecurity.task_id !== taskId ||
+          previousSecurity.decision !== "BLOCK" ||
+          previousSecurity.integrity?.passed !== true ||
+          previousSecurity.integrity?.after !==
+          remediation.previous_fingerprint
+        ) {
+          throw new Error(
+            "No existe una auditoria valida para corregir."
+          );
+        }
+
+        task.attempt = remediation.retries_used;
+
+      } else {
+        const changes = execFileSync(
+          "git",
+          ["status", "--porcelain"],
+          { encoding: "utf8", cwd: projectRoot }
+        ).trim();
+
+        if (changes) {
+          throw new Error(
+            "CODE debe comenzar con el repositorio limpio."
+          );
+        }
+
+        task.attempt = 0;
       }
     }
 

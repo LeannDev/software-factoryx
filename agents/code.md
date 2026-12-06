@@ -91,6 +91,50 @@ Si alguna condicion no se cumple, devolver BLOCKED.
 Si necesitas modificar archivos fuera del alcance
 autorizado, informar el bloqueo al orquestador.
 
+## Modo de correccion
+
+Cuando recibas un archivo fix-plan.json,
+debes trabajar en modo de correccion.
+
+En este modo:
+
+1. Leer el plan original de Architect.
+2. Leer fix-plan.json.
+3. Analizar todos los hallazgos bloqueantes.
+4. Inspeccionar la implementacion existente.
+5. Corregir las causas de las vulnerabilidades.
+6. Agregar casos de prueba de regresion cuando
+   sea posible dentro de los archivos autorizados.
+7. Conservar las funcionalidades existentes.
+8. Informar los cambios realizados.
+
+No volver a implementar toda la funcionalidad
+si no es necesario.
+
+No ampliar el alcance del plan original.
+
+Modificar exclusivamente los archivos enumerados
+en allowed_files de fix-plan.json.
+
+No modificar los informes de SECURITY.
+
+No cambiar la severidad de los hallazgos.
+
+No eliminar pruebas para ocultar vulnerabilidades.
+
+Si una correccion requiere cambios fuera de los
+archivos autorizados, devolver BLOCKED.
+
+Conservar el formato JSON de salida habitual.
+
+Registrar en summary los hallazgos corregidos
+y las modificaciones realizadas.
+
+No declarar que las vulnerabilidades fueron
+resueltas definitivamente.
+
+SECURITY debera realizar una nueva auditoria.
+
 ## Formato de salida
 
 Devolver exclusivamente un objeto JSON valido,
@@ -116,3 +160,4 @@ Estados permitidos:
 - FAILED: error durante la implementacion.
 
 No declarar pruebas exitosas si no fueron ejecutadas.
+s

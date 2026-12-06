@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "enabled": true,
+  "max_retries": 2,
+  "retryable_severities": [
+    "HIGH",
+    "MEDIUM"
+  ],
+  "human_review_severities": [
+    "CRITICAL"
+  ],
+  "require_complete_audit": true,
+  "require_integrity": true,
+  "require_full_reaudit": true,
+  "allow_scope_expansion": false
+}

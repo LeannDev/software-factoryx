@@ -346,7 +346,11 @@ Ejecutar:
 
 Interpretar el resultado JSON.
 
-La decision del script es vinculante para el flujo.
+Un codigo de salida distinto de cero puede representar
+un bloqueo valido o un error tecnico.
+
+Consultar el resultado y el estado persistente
+antes de decidir como continuar.
 
 Si la decision es PASS:
 
@@ -356,10 +360,9 @@ Si la decision es PASS:
 
 Si la decision es BLOCK:
 
-- Informar los hallazgos bloqueantes.
-- Informar problemas de integridad o cobertura.
 - Verificar SECURITY/blocked.
-- Detener el flujo.
+- Informar los hallazgos bloqueantes.
+- Continuar a Autocorreccion.
 
 Si la decision es ERROR:
 
@@ -375,14 +378,117 @@ Informar cualquier error de actualizacion.
 
 ### Restricciones de SECURITY
 
-No corregir vulnerabilidades automaticamente.
-No volver a invocar CODE.
-No modificar el codigo durante la auditoria.
+No corregir vulnerabilidades directamente.
+No modificar codigo durante la auditoria.
 No modificar politicas.
 No ignorar hallazgos bloqueantes.
 No avanzar a UI/UX.
 
-El circuito de autocorreccion aun no esta habilitado.
+Solo se permite volver a CODE mediante
+el controlador remediation.mjs.
+
+No sustituir a los agentes especialistas.
+
+## Autocorreccion de SECURITY
+
+### Autorizacion
+
+Continuar solamente si la tarea se encuentra
+en SECURITY/blocked.
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/remediation.mjs" "<task_id>"
+
+Interpretar el resultado JSON.
+
+Si la decision es STOP:
+
+- Informar los motivos.
+- Informar los intentos utilizados.
+- No volver a ejecutar CODE.
+- Detener el flujo.
+
+Si la decision es ERROR:
+
+- Informar el error.
+- No reintentar el controlador.
+- No eliminar ni restaurar informes.
+- Detener el flujo.
+
+Si la decision es RETRY:
+
+- Verificar que la tarea este en CODE/running.
+- Conservar el numero de intento.
+- Conservar la ruta de fix-plan.json.
+- Continuar a Correccion.
+
+### Correccion
+
+Invocar una nueva ejecucion del subagente:
+
+   software-factory:code
+
+Proporcionar:
+
+- Identificador de tarea.
+- Directorio raiz del proyecto.
+- Rama de trabajo.
+- Ruta absoluta de task.json.
+- Ruta absoluta de plan.md.
+- Ruta absoluta de build.json.
+- Ruta absoluta de fix-plan.json.
+- Politica de CODE.
+- Numero de intento.
+
+Indicar expresamente que debe trabajar
+en modo de correccion.
+
+No ejecutar nuevamente INPUT.
+No ejecutar nuevamente ARCHITECT.
+No ejecutar prepare-builder.mjs.
+No crear una rama nueva.
+No volver a ejecutar CODE running.
+
+El controlador ya ha realizado la transicion.
+
+Esperar el resultado del especialista.
+
+Guardar su respuesta JSON en:
+
+   .factory/tasks/<task_id>/code-report.json
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/finalize-code.mjs" "<task_id>"
+
+Si ocurre un error y la tarea permanece
+en CODE/running, intentar registrar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" CODE failed
+
+Si CODE no finaliza correctamente, detener el flujo.
+
+### Nueva auditoria
+
+Si la correccion finalizo correctamente
+y la tarea esta en CODE/pending:
+
+- Ejecutar nuevamente la etapa SECURITY completa.
+- Generar un nuevo snapshot.
+- Invocar una nueva ejecucion de SECURITY.
+- Auditar toda la implementacion.
+- No limitar la auditoria a los hallazgos anteriores.
+- Aplicar nuevamente la politica de seguridad.
+
+Si SECURITY vuelve a bloquear:
+
+- Volver a Autocorreccion.
+- Consultar siempre el controlador.
+- Nunca aumentar manualmente el limite de intentos.
+
+Finalizar cuando SECURITY devuelva PASS
+o el controlador determine STOP o ERROR.
 
 ## Resultado final
 
@@ -405,6 +511,13 @@ Informar:
 - Archivos de informes generados.
 - Advertencias y limitaciones.
 - Proxima etapa, si corresponde.
+- Cantidad de correcciones automaticas.
+- Limite de correcciones permitido.
+- Historial de resultados por intento.
+- Hallazgos bloqueantes iniciales.
+- Hallazgos bloqueantes de la ultima auditoria.
+- Motivo de finalizacion del circuito.
+- Directorio de intentos archivados.
 
 No declarar la tarea completada ni aprobada
 para integracion en MAIN.
@@ -429,7 +542,15 @@ QA y REVIEWER aun estan pendientes.
 - No eliminar ramas.
 - No revertir cambios automaticamente.
 - No modificar politicas durante una tarea.
-- No realizar reintentos automaticos.
+- Solo realizar reintentos autorizados
+  por remediation.mjs.
+- No superar el limite de intentos.
+- No reiniciar contadores.
+- No eliminar archivos de attempts/.
+- No modificar directamente remediation.json.
+- No modificar directamente fix-plan.json.
+- No sobrescribir informes archivados.
+- No continuar ante errores de integridad.
 
 Finalizar despues de SECURITY o detectar un bloqueo
 o error.

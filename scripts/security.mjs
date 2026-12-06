@@ -172,6 +172,12 @@ try {
       "Los archivos difieren de la validacion de CODE."
     );
 
+    assert(
+      typeof code.validation.fingerprint === "string" &&
+      code.validation.fingerprint === current.fingerprint,
+      "El contenido difiere de la implementacion validada por CODE."
+    );
+
     const updated = updateTask("running");
     securityStarted = true;
 
@@ -346,6 +352,7 @@ try {
     }
 
     const result = {
+      attempt: task.attempt ?? 0,
       schema_version: 1,
       task_id: taskId,
       agent: "software-factory:security",
@@ -381,6 +388,7 @@ try {
 
     build.results.push({
       specialist: "SECURITY",
+      attempt: task.attempt ?? 0,
       outcome,
       report: "security.json",
       finished_at: new Date().toISOString()
