@@ -16,7 +16,6 @@ export const PLUGIN_ROOT = path.resolve(
   ".."
 );
 
-const SCRIPTS_DIR = path.join(PLUGIN_ROOT, "scripts");
 
 // Entorno base de los subprocesos: sin variables del runner
 // de pruebas y con una identidad Git fija.
@@ -221,7 +220,8 @@ export const SOURCE_FILES = {
 };
 
 export class FactoryRepo {
-  constructor({ env = {} } = {}) {
+  constructor({ env = {}, pluginRoot = PLUGIN_ROOT } = {}) {
+    this.pluginRoot = pluginRoot;
     this.root = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "sf-test-"))
     );
@@ -297,7 +297,7 @@ export class FactoryRepo {
   run(script, args = [], { env = {} } = {}) {
     const result = spawnSync(
       process.execPath,
-      [path.join(SCRIPTS_DIR, script), ...args],
+      [path.join(this.pluginRoot, "scripts", script), ...args],
       {
         cwd: this.root,
         env: { ...this.env, ...env },
@@ -460,6 +460,28 @@ export function createFakeCodex({ report, exitCode = 0 }) {
     env: { PATH: `${dir}${path.delimiter}${process.env.PATH}` },
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
   };
+}
+
+// Copia el plugin a un directorio temporal para probar otras
+// politicas sin tocar las reales. "policies" asocia el nombre de
+// cada politica con una funcion que recibe y devuelve su contenido.
+export function usePluginCopy(t, { policies = {} } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sf-plugin-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  for (const dir of ["scripts", "policies", "prompts", "schemas"]) {
+    fs.cpSync(path.join(PLUGIN_ROOT, dir), path.join(root, dir), {
+      recursive: true
+    });
+  }
+
+  for (const [name, mutate] of Object.entries(policies)) {
+    const file = path.join(root, "policies", name);
+    const policy = JSON.parse(fs.readFileSync(file, "utf8"));
+    fs.writeFileSync(file, JSON.stringify(mutate(policy), null, 2) + "\n");
+  }
+
+  return root;
 }
 
 // Registra la limpieza del repositorio al terminar la prueba.

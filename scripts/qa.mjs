@@ -95,6 +95,13 @@ try {
     policy.allow_failed_tests === false &&
     policy.allow_skipped_tests === false &&
     policy.allow_todo_tests === false &&
+    Array.isArray(policy.blocking_severities) &&
+    policy.blocking_severities.length > 0 &&
+    policy.blocking_severities.every(severity =>
+      ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+        .includes(severity)
+    ) &&
+    policy.blocking_severities.includes("CRITICAL") &&
     policy.allow_code_modifications === false &&
     policy.allow_dependency_installation === false &&
     policy.require_integrity === true &&
@@ -405,8 +412,7 @@ try {
 
     const blockingFindings = report.findings
       .filter(item =>
-        ["CRITICAL", "HIGH", "MEDIUM"]
-          .includes(item.severity)
+        policy.blocking_severities.includes(item.severity)
       );
 
     const integrityPassed =

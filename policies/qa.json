@@ -12,6 +12,11 @@
   "allow_failed_tests": false,
   "allow_skipped_tests": false,
   "allow_todo_tests": false,
+  "blocking_severities": [
+    "CRITICAL",
+    "HIGH",
+    "MEDIUM"
+  ],
   "allow_code_modifications": false,
   "allow_dependency_installation": false,
   "require_integrity": true,

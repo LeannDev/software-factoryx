@@ -55,7 +55,7 @@ Reparto de responsabilidades (principio central del diseño):
 
 `task.json` tiene `stage` + `status` (`running | pending | blocked | failed`). El mapa `transitions` define las únicas transiciones válidas; `pending` significa "etapa terminada, lista para la siguiente". La única transición hacia atrás es `SECURITY:blocked → CODE:running`, y solo la autoriza `remediation.mjs`.
 
-Además de la transición, `update-task.mjs` hace verificaciones cruzadas por etapa: secciones obligatorias de `plan.md` (incluida la línea exacta `UI_UX_REQUIRED: true|false` en "Especialistas necesarios" y `READY|BLOCKED` bajo "Estado"), existencia y coherencia de los informes normalizados, igualdad de `attempt` entre informes y de la huella del working tree. Al agregar una etapa nueva hay que tocar en conjunto: `transitions`, los checks de `update-task.mjs`, un script controlador, su política, el agente (si lo hay) y la sección correspondiente de la skill.
+Además de la transición, `update-task.mjs` hace verificaciones cruzadas por etapa: secciones obligatorias de `plan.md` (incluida la línea `UI_UX_REQUIRED: true|false` en "Especialistas necesarios" y `READY|BLOCKED` bajo "Estado"), existencia y coherencia de los informes normalizados, igualdad de `attempt` entre informes y de la huella del working tree. Al agregar una etapa nueva hay que tocar en conjunto: `transitions`, los checks de `update-task.mjs`, un script controlador, su política, el agente (si lo hay) y la sección correspondiente de la skill.
 
 ### Patrón de controlador por etapa
 
@@ -71,6 +71,7 @@ Además de la transición, `update-task.mjs` hace verificaciones cruzadas por et
 
 ### Otras piezas
 
+- `lib/plan.mjs`: lectura de `plan.md`. Los encabezados se comparan normalizados (sin tildes, mayúsculas, numeración ni énfasis), porque los modelos tienden a "corregirlos". Toda lectura del plan debe pasar por aquí, no por comparaciones exactas de strings.
 - `lib/common.mjs`: utilidades compartidas por todos los controladores (`assert`, `readJson`/`writeJson` exclusivo por defecto, `updateTask`, `markFailed`, `recordBuildResult` para `build.json`, `printResult`/`printFailure`, rutas del plugin y de la tarea). Usarlas en lugar de redefinirlas.
 
 - `init-task.mjs`: exige rama `main` y working tree limpio; genera `task_id` con formato `SF-YYYYMMDD-<12 hex>` (validado por regex en los demás scripts).

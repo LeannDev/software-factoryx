@@ -20,6 +20,7 @@ import {
   updateTask as updateTaskState,
   writeJson
 } from "./lib/common.mjs";
+import { parseSections, readUiUxFlag } from "./lib/plan.mjs";
 
 const [action, taskId] = process.argv.slice(2);
 
@@ -28,36 +29,14 @@ function updateTask(status) {
 }
 
 function readArchitectFlag(plan) {
-  let inside = false;
-  const flags = [];
-
-  for (const line of plan.split(/\r?\n/)) {
-    if (
-      line.trim() === "## Especialistas necesarios"
-    ) {
-      inside = true;
-      continue;
-    }
-
-    if (inside && line.startsWith("## ")) {
-      break;
-    }
-
-    if (
-      inside &&
-      /^\s*UI_UX_REQUIRED:/.test(line)
-    ) {
-      flags.push(line.trim());
-    }
-  }
+  const flag = readUiUxFlag(parseSections(plan));
 
   assert(
-    flags.length === 1 &&
-    /^UI_UX_REQUIRED: (true|false)$/.test(flags[0]),
+    flag !== null,
     "Clasificacion de Architect invalida."
   );
 
-  return flags[0] === "UI_UX_REQUIRED: true";
+  return flag;
 }
 
 let started = false;

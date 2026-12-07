@@ -11,6 +11,12 @@ import {
   readJson,
   taskDirectory
 } from "./lib/common.mjs";
+import {
+  findSectionProblem,
+  parseSections,
+  readPlanStatus,
+  readUiUxFlag
+} from "./lib/plan.mjs";
 
 const transitions = {
   "INPUT:pending": [
@@ -125,74 +131,23 @@ try {
       throw new Error("No existe plan.md.");
     }
 
-    const plan = fs.readFileSync(planFile, "utf8");
-
-    const requiredSections = [
-      "Estado",
-      "Objetivo",
-      "Contexto del proyecto",
-      "Requisitos funcionales",
-      "Requisitos no funcionales",
-      "Alcance",
-      "Fuera de alcance",
-      "Archivos afectados",
-      "Especialistas necesarios",
-      "Plan de implementacion",
-      "Estrategia de pruebas",
-      "Criterios de aceptacion",
-      "Riesgos preliminares",
-      "Supuestos y bloqueos"
-    ];
-
-    const headings = plan
-      .split(/\r?\n/)
-      .filter(line => line.startsWith("## "))
-      .map(line => line.slice(3).trim());
-
-    for (const section of requiredSections) {
-      if (!headings.includes(section)) {
-        throw new Error(
-          `Falta una seccion del plan: ${section}`
-        );
-      }
-    }
-
-    const specialistLines = [];
-    let insideSpecialists = false;
-
-    for (const line of plan.split(/\r?\n/)) {
-      if (line.trim() === "## Especialistas necesarios") {
-        insideSpecialists = true;
-        continue;
-      }
-
-      if (insideSpecialists && line.startsWith("## ")) {
-        break;
-      }
-
-      if (insideSpecialists) {
-        specialistLines.push(line);
-      }
-    }
-
-    const uiFlags = specialistLines.filter(
-      line => /^\s*UI_UX_REQUIRED:/.test(line)
+    const sections = parseSections(
+      fs.readFileSync(planFile, "utf8")
     );
 
-    if (
-      uiFlags.length !== 1 ||
-      !/^UI_UX_REQUIRED: (true|false)$/.test(
-        uiFlags[0].trim()
-      )
-    ) {
+    const sectionProblem = findSectionProblem(sections);
+
+    if (sectionProblem) {
+      throw new Error(sectionProblem);
+    }
+
+    if (readUiUxFlag(sections) === null) {
       throw new Error(
         "Clasificacion UI_UX_REQUIRED invalida."
       );
     }
 
-    const planStatus = plan.match(
-      /^## Estado[ \t]*\r?\n\s*(READY|BLOCKED)[ \t]*$/m
-    )?.[1];
+    const planStatus = readPlanStatus(sections);
 
     const expected = newStatus === "blocked"
       ? "BLOCKED"

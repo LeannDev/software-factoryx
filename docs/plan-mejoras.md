@@ -52,6 +52,11 @@ ningún resultado.
 
 ## F1: Arreglos rápidos
 
+Estado: completada. `scripts/lib/plan.mjs` y `blocking_severities` en
+`policies/qa.json`. Además de lo previsto, el parser tolera encabezados
+numerados o con énfasis, rechaza secciones duplicadas y acepta la línea
+`UI_UX_REQUIRED` con marcador de lista o entre `**`/`` ` ``.
+
 1. Encabezados del plan:
    - `scripts/lib/plan.mjs` con `normalizeHeading` (sin tildes, minúsculas,
      espacios colapsados) y `parseSections(plan)`. Lo usan `update-task.mjs`

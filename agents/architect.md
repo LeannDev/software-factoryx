@@ -155,6 +155,14 @@ READY o BLOCKED
 
 ## Supuestos y bloqueos
 
+Copiar los encabezados literalmente, tal como
+aparecen arriba: sin agregar tildes, sin cambiar
+mayusculas, sin numerarlos y sin repetirlos.
+Software Factory los valida de forma automatica.
+
+Debajo de "## Estado", la primera linea debe ser
+exactamente READY o BLOCKED, sin otro texto.
+
 Utilizar BLOCKED cuando falte informacion indispensable
 o exista una contradiccion que impida continuar.
 
