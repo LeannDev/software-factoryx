@@ -1,6 +1,6 @@
 # B-005 - El servidor de Playwright quedaba huérfano tras un corte
 
-Estado: resuelto en F5 (`ab6b44d`).
+Estado: resuelto en F5 (`3da8d78`).
 
 ## Síntoma
 

@@ -1,6 +1,6 @@
 # B-004 - La suite de navegador superaba el límite de tiempo
 
-Estado: resuelto en F5 (`ab6b44d`).
+Estado: resuelto en F5 (`3da8d78`).
 
 ## Síntoma
 

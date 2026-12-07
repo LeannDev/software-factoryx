@@ -1,6 +1,6 @@
 # B-002 - ARCHITECT bloqueado por encabezados con tilde
 
-Estado: resuelto en F1 (`cfd8658`).
+Estado: resuelto en F1 (`c9e9beb`).
 
 ## Síntoma
 

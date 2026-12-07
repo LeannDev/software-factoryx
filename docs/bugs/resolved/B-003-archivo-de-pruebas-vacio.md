@@ -1,6 +1,6 @@
 # B-003 - Un archivo de pruebas vacío contaba como prueba exitosa
 
-Estado: resuelto en F4 (`3852454`).
+Estado: resuelto en F4 (`314ce39`).
 
 ## Síntoma
 
