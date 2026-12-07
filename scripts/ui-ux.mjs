@@ -20,6 +20,10 @@ import {
   updateTask as updateTaskState,
   writeJson
 } from "./lib/common.mjs";
+import {
+  interfaceFiles as detectInterfaceFiles,
+  isValidUiUxPolicy
+} from "./lib/interface.mjs";
 import { parseSections, readUiUxFlag } from "./lib/plan.mjs";
 
 const [action, taskId] = process.argv.slice(2);
@@ -83,30 +87,9 @@ try {
 
   const policy = JSON.parse(policyRaw);
 
-  const severities = [
-    "CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"
-  ];
+  assert(isValidUiUxPolicy(policy), "Politica UI/UX invalida.");
 
-  assert(
-    policy.schema_version === 1 &&
-    policy.execution === "conditional" &&
-    policy.allow_code_modifications === false &&
-    policy.block_on_incomplete_audit === true &&
-    Array.isArray(policy.interface_extensions) &&
-    policy.interface_extensions.every(
-      x => typeof x === "string" && x.startsWith(".")
-    ) &&
-    policy.interface_extensions.length > 0 &&
-    Array.isArray(policy.interface_path_segments) &&
-    policy.interface_path_segments.every(
-      x => typeof x === "string" && x.length > 0
-    ) &&
-    JSON.stringify(policy.allowed_severities) ===
-      JSON.stringify(severities) &&
-    JSON.stringify(policy.blocking_severities) ===
-      JSON.stringify(["CRITICAL", "HIGH"]),
-    "Politica UI/UX invalida."
-  );
+  const severities = policy.allowed_severities;
 
   const attempt = task.attempt ?? 0;
 
@@ -200,20 +183,10 @@ try {
       planRaw.toString("utf8")
     );
 
-    const interfaceFiles = current.files
-      .map(item => item.file)
-      .filter(file => {
-        const normalized = file.toLowerCase();
-
-        return (
-          policy.interface_extensions.includes(
-            path.extname(normalized)
-          ) ||
-          normalized.split("/").some(segment =>
-            policy.interface_path_segments.includes(segment)
-          )
-        );
-      });
+    const interfaceFiles = detectInterfaceFiles(
+      current.files.map(item => item.file),
+      policy
+    );
 
     const required =
       architectRequired || interfaceFiles.length > 0;
@@ -236,6 +209,23 @@ try {
       );
     }
 
+    // Evidencia de la suite de navegador de CODE (F5): violaciones de
+    // axe no bloqueantes y capturas. Es valida porque el fingerprint no
+    // cambio desde CODE.
+    const browserRun = code.tests?.browser;
+    const browser = browserRun?.executed === true
+      ? {
+          executed: true,
+          artifacts_dir: browserRun.artifacts_dir,
+          nonblocking_violations: browserRun.nonblocking_violations,
+          screenshots: browserRun.screenshots.slice(0, policy.max_screenshots),
+          viewports: browserRun.viewports
+        }
+      : {
+          executed: false,
+          reason: browserRun?.reason ?? "Navegador no habilitado."
+        };
+
     const updated = updateTask("running");
     started = true;
 
@@ -248,6 +238,7 @@ try {
       architect_required: architectRequired,
       interface_files: interfaceFiles,
       reasons,
+      browser,
       plan_sha256: sha256(planRaw),
       policy_sha256: sha256(policyRaw),
       snapshot: current
@@ -283,6 +274,7 @@ try {
         files_to_review: current.files.map(
           item => item.file
         ),
+        browser,
         reasons
       });
     }

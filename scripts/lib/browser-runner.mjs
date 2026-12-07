@@ -1,0 +1,515 @@
+// @ts-check
+// Suite de navegador (F5): pruebas end-to-end con Playwright, medidas por
+// el fixture de la factory (runtime/).
+//
+// CODE escribe las pruebas; el fixture, igual en todas, ejecuta axe-core,
+// mide el desborde horizontal y toma capturas en cada viewport al terminar
+// cada prueba que usa la pagina. Este modulo ejecuta la suite una vez por
+// intento, desde finalize-code.mjs, y deja todo en
+// .factory/tasks/<id>/browser/<intento>/ (ignorado por Git: no altera el
+// fingerprint). UI/UX y QA consumen el resultado registrado en code.json.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseJunit } from "./junit.mjs";
+import { AXE_IMPACTS, interfaceFiles } from "./interface.mjs";
+import { execute, expandArgs, findTestFiles } from "./qa-runner.mjs";
+import { MISSING_MARKER, RUN_TREE, TIMEOUT_MARKER } from "./run-tree.mjs";
+import {
+  RUNTIME_DIR,
+  browserEnvironmentProblems,
+  interpreterPath,
+  profileEnv
+} from "./profile.mjs";
+
+const DETAIL_LIMIT = 4000;
+
+/** Texto que una prueba no puede mencionar: es el destino de los registros. */
+const ARTIFACTS_VARIABLE = "SF_BROWSER_ARTIFACTS";
+
+/** Margen del proceso intermedio sobre el tiempo de la suite. */
+const RUN_TREE_GRACE_MS = 30000;
+
+/**
+ * Errores de la suite que no son del codigo sino del entorno: el servidor
+ * de playwright.config no arranco o su puerto esta ocupado.
+ */
+const ENVIRONMENT_OUTPUT = [
+  /config\.webServer/i,
+  /is already used/i,
+  /EADDRINUSE/,
+  /Address already in use/i
+];
+
+/** @param {string} text */
+function truncate(text) {
+  return text.length > DETAIL_LIMIT
+    ? text.slice(0, DETAIL_LIMIT) + "\n[...recortado]"
+    : text;
+}
+
+/**
+ * Directorio de artefactos de un intento.
+ *
+ * @param {string} taskDir
+ * @param {number} attempt
+ */
+export function browserArtifactsDir(taskDir, attempt) {
+  return path.join(taskDir, "browser", String(attempt).padStart(3, "0"));
+}
+
+/**
+ * Lee y valida los registros que escribio el fixture.
+ *
+ * @param {string} artifactsDir
+ * @param {number[]} viewports
+ * @returns {{ records: any[], problems: string[] }}
+ */
+function readRecords(artifactsDir, viewports) {
+  const directory = path.join(artifactsDir, "axe");
+  const records = [];
+  const problems = [];
+
+  if (!fs.existsSync(directory)) {
+    return { records, problems };
+  }
+
+  for (const name of fs.readdirSync(directory).sort()) {
+    const file = path.join(directory, name);
+
+    if (!name.endsWith(".json") || !fs.lstatSync(file).isFile()) {
+      problems.push(`Registro inesperado: ${name}.`);
+      continue;
+    }
+
+    let record;
+
+    try {
+      record = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      problems.push(`Registro ilegible: ${name}.`);
+      continue;
+    }
+
+    const screenshot = typeof record?.screenshot === "string"
+      ? path.resolve(artifactsDir, record.screenshot)
+      : null;
+
+    const valid =
+      record?.schema_version === 1 &&
+      typeof record.test === "string" && record.test !== "" &&
+      typeof record.file === "string" &&
+      viewports.includes(record.viewport) &&
+      typeof record.url === "string" &&
+      typeof record.overflow === "boolean" &&
+      Array.isArray(record.violations) &&
+      record.violations.every((/** @type {any} */ item) =>
+        typeof item?.id === "string" &&
+        (item.impact === null || AXE_IMPACTS.includes(item.impact)) &&
+        typeof item.help === "string" &&
+        Array.isArray(item.nodes) &&
+        item.nodes.every((/** @type {unknown} */ node) => typeof node === "string")) &&
+      (record.screenshot === null || (
+        screenshot !== null &&
+        screenshot.startsWith(artifactsDir + path.sep) &&
+        fs.existsSync(screenshot)
+      ));
+
+    if (!valid) {
+      problems.push(`Registro invalido: ${name}.`);
+      continue;
+    }
+
+    records.push({ ...record, screenshot });
+  }
+
+  return { records, problems };
+}
+
+/**
+ * Ejecuta la suite de navegador del perfil.
+ *
+ * @param {object} options
+ * @param {string} options.root
+ * @param {string} options.taskDir
+ * @param {number} options.attempt
+ * @param {{ files: { file: string }[] }} options.snapshot
+ * @param {any} options.qaPolicy Contenido de policies/qa.json.
+ * @param {any} options.uiPolicy Contenido de policies/ui-ux.json.
+ * @param {any} options.profile Perfil efectivo de la tarea.
+ */
+export function runBrowser({ root, taskDir, attempt, snapshot, qaPolicy, uiPolicy, profile }) {
+  const browser = profile.browser;
+
+  if (!browser) {
+    return {
+      enabled: false,
+      executed: false,
+      passed: true,
+      reason: "Navegador no habilitado en factory.config.json.",
+      issues: [],
+      violations: []
+    };
+  }
+
+  if (qaPolicy.browser.allowed !== true) {
+    return {
+      enabled: false,
+      executed: false,
+      passed: true,
+      reason: "Navegador deshabilitado por policies/qa.json.",
+      issues: [],
+      violations: []
+    };
+  }
+
+  const started = Date.now();
+  const artifactsDir = browserArtifactsDir(taskDir, attempt);
+  const reportFile = path.join(artifactsDir, "junit.xml");
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-browser-"));
+
+  fs.rmSync(artifactsDir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(artifactsDir, "axe"), { recursive: true });
+  fs.mkdirSync(path.join(artifactsDir, "screenshots"));
+
+  /** @type {string[]} */
+  const violations = [];
+  /** @type {any[]} */
+  const issues = [];
+
+  const result = {
+    enabled: true,
+    executed: false,
+    passed: false,
+    started_at: new Date(started).toISOString(),
+    duration_ms: 0,
+    artifacts_dir: artifactsDir,
+    viewports: uiPolicy.viewports,
+    files: /** @type {string[]} */ ([]),
+    interface_files: /** @type {string[]} */ ([]),
+    execution: /** @type {any} */ (null),
+    counts: /** @type {any} */ (null),
+    records: 0,
+    blocking_violations: /** @type {any[]} */ ([]),
+    nonblocking_violations: /** @type {any[]} */ ([]),
+    overflow: /** @type {any[]} */ ([]),
+    screenshots: /** @type {string[]} */ ([]),
+    violations,
+    issues
+  };
+
+  function finish() {
+    result.duration_ms = Date.now() - started;
+    result.passed = violations.length === 0;
+    return result;
+  }
+
+  try {
+    // 1. Entorno.
+    for (const problem of browserEnvironmentProblems(root, profile, tempDir)) {
+      violations.push(`Entorno incompleto: ${problem}`);
+      issues.push({ kind: "environment_error", detail: problem });
+    }
+
+    if (issues.length > 0) {
+      return finish();
+    }
+
+    // 2. Pruebas end-to-end y cobertura de la interfaz.
+    const changed = snapshot.files.map(item => item.file);
+    const testFiles = findTestFiles(root, browser.discovery);
+
+    result.files = testFiles;
+    result.interface_files = interfaceFiles(changed, uiPolicy);
+
+    if (testFiles.length === 0) {
+      if (result.interface_files.length > 0 &&
+          uiPolicy.require_e2e_for_interface_changes) {
+        violations.push("Cambio la interfaz y no hay pruebas end-to-end.");
+        issues.push({
+          kind: "missing_e2e_tests",
+          detail:
+            `Archivos de interfaz modificados: ${result.interface_files.join(", ")}. ` +
+            `Escribir pruebas en ${browser.discovery.join(", ")}.`
+        });
+      } else {
+        result.reason = "Sin pruebas end-to-end ni cambios de interfaz.";
+      }
+
+      return finish();
+    }
+
+    for (const file of testFiles) {
+      if (fs.readFileSync(path.join(root, file), "utf8").includes(ARTIFACTS_VARIABLE)) {
+        violations.push(`Prueba que manipula los registros del fixture: ${file}`);
+        issues.push({
+          kind: "unaudited_e2e_test",
+          file,
+          detail: `${file} menciona ${ARTIFACTS_VARIABLE}: las pruebas no pueden escribir los registros de la factory.`
+        });
+      }
+    }
+
+    if (issues.length > 0) {
+      return finish();
+    }
+
+    // 3. Ejecucion.
+    const values = {
+      artifacts: artifactsDir,
+      report: reportFile,
+      runtime: RUNTIME_DIR,
+      test_files: testFiles.map(file => `./${file}`)
+    };
+
+    /** @type {Record<string, string>} */
+    const commandEnv = {};
+
+    for (const [name, value] of Object.entries(browser.command.env)) {
+      commandEnv[name] = expandArgs([/** @type {string} */ (value)], values)[0];
+    }
+
+    const env = {
+      ...profileEnv(profile, tempDir),
+      ...commandEnv,
+      PLAYWRIGHT_BROWSERS_PATH: browser.browsers_path,
+      SF_BROWSER_FIXTURE: path.join(RUNTIME_DIR, "playwright-fixture.mjs"),
+      [ARTIFACTS_VARIABLE]: artifactsDir,
+      SF_BROWSER_VIEWPORTS: uiPolicy.viewports.join(","),
+      SF_BROWSER_PROJECT_ROOT: root
+    };
+
+    // El proceso intermedio (run-tree.mjs) controla el tiempo y, si se
+    // agota, termina tambien el servidor que lanzo Playwright.
+    const raw = execute({
+      executable: process.execPath,
+      label: profile.interpreter === "{node}" ? "node" : profile.interpreter,
+      args: [
+        RUN_TREE,
+        String(qaPolicy.browser.timeout_ms),
+        interpreterPath(root, profile.interpreter),
+        ...expandArgs(browser.command.args, values)
+      ],
+      root,
+      env,
+      maxBuffer: qaPolicy.browser.max_output_bytes,
+      timeout: qaPolicy.browser.timeout_ms + RUN_TREE_GRACE_MS
+    });
+
+    const execution = {
+      ...raw,
+      args: raw.args.slice(3),
+      timed_out:
+        raw.timed_out ||
+        (raw.exit_code === 124 && raw.stderr.includes(TIMEOUT_MARKER)),
+      missing:
+        raw.missing ||
+        (raw.exit_code === 127 && raw.stderr.includes(MISSING_MARKER))
+    };
+
+    result.executed = true;
+    result.execution = {
+      ...execution,
+      stdout: truncate(execution.stdout),
+      stderr: truncate(execution.stderr)
+    };
+
+    if (execution.missing) {
+      violations.push("Entorno incompleto: no se pudo ejecutar el interprete.");
+      issues.push({ kind: "environment_error", detail: "No se pudo ejecutar el interprete." });
+      return finish();
+    }
+
+    if (execution.timed_out) {
+      violations.push("Tiempo de la suite de navegador agotado.");
+      issues.push({ kind: "timeout", detail: "Tiempo de la suite de navegador agotado." });
+      return finish();
+    }
+
+    const parsed = fs.existsSync(reportFile)
+      ? parseJunit(fs.readFileSync(reportFile, "utf8"))
+      : null;
+
+    // Sin pruebas ejecutadas por un problema del servidor: no es del codigo.
+    const output = `${execution.stdout}\n${execution.stderr}`;
+
+    if (
+      !execution.passed &&
+      (parsed === null || parsed.counts.tests === 0) &&
+      ENVIRONMENT_OUTPUT.some(pattern => pattern.test(output))
+    ) {
+      const detail =
+        "El servidor de la suite de navegador no arranco (playwright.config, " +
+        "webServer) o su puerto esta ocupado.";
+      violations.push(`Entorno incompleto: ${detail}`);
+      issues.push({ kind: "environment_error", detail: `${detail}\n${truncate(output)}` });
+      return finish();
+    }
+
+    if (!parsed) {
+      violations.push("No fue posible interpretar los resultados end-to-end.");
+      issues.push({
+        kind: "unparseable_output",
+        detail: truncate(execution.stderr || execution.stdout)
+      });
+      return finish();
+    }
+
+    result.counts = parsed.counts;
+
+    for (const failure of parsed.failures) {
+      issues.push({ ...failure, kind: "e2e_failed" });
+    }
+
+    if (parsed.counts.fail > 0) {
+      violations.push("Existen pruebas end-to-end fallidas.");
+    }
+
+    if (parsed.counts.skipped > 0) {
+      violations.push("Existen pruebas end-to-end omitidas.");
+      issues.push({
+        kind: "test_skipped",
+        detail: `e2e: ${parsed.skipped.join("\n") || parsed.counts.skipped}`
+      });
+    }
+
+    if (parsed.counts.tests === 0) {
+      violations.push("Los archivos end-to-end no contienen pruebas.");
+      issues.push({
+        kind: "missing_e2e_tests",
+        detail: `Sin pruebas en ${testFiles.join(", ")}.`
+      });
+    }
+
+    if (!execution.passed && parsed.counts.fail === 0) {
+      violations.push("El runner end-to-end finalizo con error.");
+      issues.push({
+        kind: "unparseable_output",
+        detail: truncate(execution.stderr || execution.stdout)
+      });
+    }
+
+    // 4. Registros del fixture.
+    const { records, problems } = readRecords(artifactsDir, uiPolicy.viewports);
+    result.records = records.length;
+
+    for (const problem of problems) {
+      violations.push(problem);
+      issues.push({ kind: "unparseable_output", detail: problem });
+    }
+
+    // Cada prueba que paso tiene que tener sus registros en todos los
+    // viewports: si no, no uso el fixture de la factory.
+    const passed = parsed.cases.filter(item => item.status === "passed");
+
+    for (const viewport of uiPolicy.viewports) {
+      const audited = [...new Set(
+        records.filter(item => item.viewport === viewport).map(item => item.test)
+      )];
+
+      if (audited.length < passed.length) {
+        const missing = passed
+          .filter(item => !audited.some(test =>
+            item.name.includes(test) || test.includes(item.name)))
+          .map(item => item.name);
+
+        violations.push(`Pruebas sin auditoria en ${viewport}px.`);
+        issues.push({
+          kind: "unaudited_e2e_test",
+          detail:
+            `${viewport}px: ${passed.length} pruebas exitosas y ${audited.length} auditadas. ` +
+            `Sin registros: ${missing.join(", ") || "(no identificadas)"}. ` +
+            "Las pruebas deben usar el fixture de la factory (profile-summary.md)."
+        });
+      }
+    }
+
+    // 5. Accesibilidad y desborde.
+    /** @type {Map<string, any>} */
+    const blocking = new Map();
+
+    for (const record of records) {
+      for (const violation of record.violations) {
+        const entry = {
+          rule: violation.id,
+          impact: violation.impact,
+          help: violation.help,
+          test: record.test,
+          file: record.file,
+          viewport: record.viewport,
+          url: record.url,
+          nodes: violation.nodes.slice(0, 5)
+        };
+
+        if (uiPolicy.axe_blocking_impacts.includes(violation.impact)) {
+          const key = `${violation.id}\u0000${record.test}`;
+          const grouped = blocking.get(key);
+
+          if (grouped) {
+            grouped.viewports.push(record.viewport);
+          } else {
+            blocking.set(key, { ...entry, viewports: [record.viewport] });
+          }
+        } else {
+          result.nonblocking_violations.push(entry);
+        }
+      }
+
+      if (record.overflow && uiPolicy.overflow_viewports.includes(record.viewport)) {
+        result.overflow.push({
+          test: record.test,
+          file: record.file,
+          viewport: record.viewport,
+          url: record.url
+        });
+      }
+    }
+
+    result.blocking_violations = [...blocking.values()];
+
+    for (const item of result.blocking_violations) {
+      issues.push({
+        kind: "a11y_violation",
+        file: item.file,
+        detail: truncate([
+          `${item.rule} ${item.test}`,
+          `Impacto: ${item.impact}. ${item.help}`,
+          `Viewports: ${item.viewports.join(", ")}. URL: ${item.url}`,
+          `Elementos: ${item.nodes.join(" | ")}`
+        ].join("\n"))
+      });
+    }
+
+    if (result.blocking_violations.length > 0) {
+      violations.push("Existen violaciones de accesibilidad bloqueantes.");
+    }
+
+    for (const item of result.overflow) {
+      issues.push({
+        kind: "responsive_overflow",
+        file: item.file,
+        detail: `${item.test} @${item.viewport}px\nLa pagina se desborda horizontalmente. URL: ${item.url}`
+      });
+    }
+
+    if (result.overflow.length > 0) {
+      violations.push("La pagina se desborda horizontalmente.");
+    }
+
+    // 6. Capturas para UI/UX: los viewports de la primera prueba.
+    const ordered = records
+      .filter(item => item.screenshot !== null)
+      .sort((a, b) => a.test.localeCompare(b.test) || a.viewport - b.viewport);
+    const first = ordered[0]?.test;
+
+    result.screenshots = ordered
+      .filter(item => item.test === first)
+      .slice(0, uiPolicy.max_screenshots)
+      .map(item => item.screenshot);
+
+    return finish();
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}

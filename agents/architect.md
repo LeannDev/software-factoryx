@@ -96,6 +96,17 @@ interfaz, para que pueda probarse directamente.
 Reservar [manual] para lo que solo se comprueba
 en un navegador real.
 
+Si profile-summary.md indica "Navegador
+(habilitado)", la factory ejecuta pruebas
+end-to-end en Chromium y mide accesibilidad
+(axe-core), desborde horizontal y capturas en
+varios anchos. En ese caso, los criterios de
+interaccion, navegacion, contenido visible,
+responsive y accesibilidad basica son [auto], y
+[manual] queda solo para el juicio estetico.
+Indicar en "Estrategia de pruebas" que pruebas
+end-to-end hacen falta.
+
 ## Especialistas
 
 Determinar si es necesaria la intervencion de:

@@ -166,7 +166,9 @@ Reglas de acceptance_criteria:
   con su id exacto (CA1, CA2, ...).
 - No agregar criterios que no esten en el plan.
 - Criterios [auto]: MET solo si una prueba ejecutada
-  por el runner los verifica. Si ninguna prueba los
+  por el runner los verifica. Para un criterio de
+  frontend, la prueba tiene que ser end-to-end y
+  haber pasado (qa-execution.json, campo browser). Si ninguna prueba los
   cubre, usar NOT_VERIFIED: la implementacion volvera
   a CODE para agregar la prueba.
 - Criterios [manual]: usar NOT_VERIFIED cuando no

@@ -610,6 +610,7 @@ export function useFakePython(t, repo, config = {}) {
     junit: junitXml([{ name: "test_sum" }]),
     pytest_exit: 0,
     checks: {},
+    browser: { cases: [{ name: "test_titulo" }], file: "tests/e2e/test_home.py" },
     ...value
   }));
 
@@ -622,6 +623,12 @@ export function useFakePython(t, repo, config = {}) {
     "const args = process.argv.slice(2);",
     `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ args, cwd: process.cwd(), env: process.env }) + "\\n");`,
     'if (args.includes("--version")) process.exit(config.version_exit);',
+    'const path = require("node:path");',
+    FAKE_BROWSER_LOGIC,
+    'if (args.includes("sf_browser")) {',
+    '  const report = args.find(arg => arg.startsWith("--junitxml=")).slice("--junitxml=".length);',
+    "  runBrowserSuite(fs, path, config.browser, report);",
+    "}",
     'const c = args.indexOf("-c");',
     "if (c !== -1) {",
     '  if (args[c + 1].includes("compile(")) {',
@@ -671,6 +678,136 @@ export function usePythonRepo(t, config, extraFiles = {}) {
   return { repo, python };
 }
 
+// ---- Suite de navegador (F5): Playwright falso -------------------
+
+// Logica comun de los ejecutables falsos de navegador: escribe el JUnit y
+// los registros del fixture segun la configuracion.
+//   cases:        [{ name, kind? }] del JUnit (kind: failure, skipped).
+//   violations:   [{ id, impact, viewports? }] en todos los registros.
+//   overflow:     viewports con desborde horizontal.
+//   skip_records: no escribir registros (prueba que no uso el fixture).
+//   exit:         codigo de salida (por defecto 1 si hay fallos).
+export const FAKE_BROWSER_LOGIC = [
+  "function runBrowserSuite(fs, path, config, report) {",
+  "  const artifacts = process.env.SF_BROWSER_ARTIFACTS;",
+  '  const viewports = process.env.SF_BROWSER_VIEWPORTS.split(",").map(Number);',
+  "  const cases = config.cases;",
+  '  const count = kind => cases.filter(item => item.kind === kind).length;',
+  "  const body = cases.map(item => {",
+  '    const open = `<testcase classname="tests/e2e/home.spec.mjs" name="${item.name}">`;',
+  '    if (item.kind === "failure") return `${open}<failure message="no se encontro el titulo">detalle</failure></testcase>`;',
+  '    if (item.kind === "skipped") return `${open}<skipped/></testcase>`;',
+  "    return `${open}</testcase>`;",
+  '  }).join("");',
+  "  fs.writeFileSync(report, `<testsuites><testsuite name=\"e2e\" tests=\"${cases.length}\" failures=\"${count(\"failure\")}\" errors=\"0\" skipped=\"${count(\"skipped\")}\">${body}</testsuite></testsuites>`);",
+  "  if (!config.skip_records) {",
+  "    cases.filter(item => !item.kind).forEach((item, index) => {",
+  "      for (const viewport of viewports) {",
+  "        const shot = `screenshots/${index}-${viewport}.png`;",
+  '        fs.writeFileSync(path.join(artifacts, shot), "png");',
+  '        fs.writeFileSync(path.join(artifacts, "axe", `${index}-${viewport}.json`), JSON.stringify({',
+  '          schema_version: 1, test: item.name, file: config.file, viewport,',
+  '          url: "http://127.0.0.1:4173/", overflow: (config.overflow ?? []).includes(viewport),',
+  "          violations: (config.violations ?? [])",
+  "            .filter(v => !v.viewports || v.viewports.includes(viewport))",
+  '            .map(v => ({ id: v.id, impact: v.impact, help: `Ayuda ${v.id}`, nodes: ["#app"] })),',
+  "          screenshot: shot",
+  "        }));",
+  "      }",
+  "    });",
+  "  }",
+  '  if (config.stderr) process.stderr.write(config.stderr);',
+  "  process.exit(config.exit ?? (count(\"failure\") > 0 ? 1 : 0));",
+  "}"
+].join("\n");
+
+export const BROWSER_FILES = {
+  ...SOURCE_FILES,
+  "src/index.html": '<!doctype html>\n<html lang="es"><title>Suma</title><h1>Suma</h1></html>\n',
+  "tests/e2e/home.spec.mjs": [
+    "const { test, expect } = await import(process.env.SF_BROWSER_FIXTURE);",
+    "",
+    'test("muestra el titulo", async ({ page }) => {',
+    '  await page.goto("/");',
+    '  await expect(page.locator("h1")).toHaveText("Suma");',
+    "});",
+    ""
+  ].join("\n")
+};
+
+export function browserCodeReport(overrides = {}) {
+  return codeReport({
+    files_created: Object.keys(BROWSER_FILES),
+    tests_created: ["tests/sum.test.mjs", "tests/e2e/home.spec.mjs"],
+    ...overrides
+  });
+}
+
+// Directorio de navegadores de Playwright falso (con o sin Chromium).
+export function useBrowsersDir(t, { chromium = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-browsers-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  if (chromium) {
+    fs.mkdirSync(path.join(dir, "chromium-1200"));
+  }
+
+  return dir;
+}
+
+// Repositorio Node con el navegador habilitado y un Playwright falso en
+// node_modules (ignorado por Git). "config" es la de FAKE_BROWSER_LOGIC
+// y se puede cambiar durante la prueba con set().
+export function useBrowserRepo(t, config = {}, { pluginRoot, commit = {}, axe = true, playwrightConfig = true } = {}) {
+  const browsers = useBrowsersDir(t);
+  const repo = useRepo(t, { pluginRoot, env: { PLAYWRIGHT_BROWSERS_PATH: browsers } });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-playwright-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  repo.commit({
+    ".gitignore": ".factory/\nnode_modules/\n",
+    "factory.config.json": JSON.stringify({ schema_version: 1, browser: { enabled: true } }),
+    ...(playwrightConfig
+      ? { "playwright.config.mjs": 'export default { testDir: "tests/e2e", use: { baseURL: "http://127.0.0.1:4173" } };\n' }
+      : {}),
+    ...commit
+  });
+
+  const configFile = path.join(dir, "config.json");
+  const logFile = path.join(dir, "calls.log");
+  const set = value => fs.writeFileSync(configFile, JSON.stringify({
+    cases: [{ name: "muestra el titulo" }],
+    file: "tests/e2e/home.spec.mjs",
+    ...value
+  }));
+
+  set(config);
+
+  repo.write("node_modules/@playwright/test/cli.js", [
+    'const fs = require("node:fs");',
+    'const path = require("node:path");',
+    FAKE_BROWSER_LOGIC,
+    `const config = JSON.parse(fs.readFileSync(${JSON.stringify(configFile)}, "utf8"));`,
+    `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), env: process.env }) + "\\n");`,
+    "runBrowserSuite(fs, path, config, process.env.PLAYWRIGHT_JUNIT_OUTPUT_NAME);",
+    ""
+  ].join("\n"));
+  repo.write("node_modules/@playwright/test/package.json", '{"name":"@playwright/test"}\n');
+
+  if (axe) {
+    repo.write("node_modules/@axe-core/playwright/package.json", '{"name":"@axe-core/playwright"}\n');
+  }
+
+  return {
+    repo,
+    browsers,
+    set,
+    calls: () => fs.existsSync(logFile)
+      ? fs.readFileSync(logFile, "utf8").trim().split("\n").map(line => JSON.parse(line))
+      : []
+  };
+}
+
 // Copia el plugin a un directorio temporal para probar otras
 // politicas sin tocar las reales. "policies" asocia el nombre de
 // cada politica con una funcion que recibe y devuelve su contenido.
@@ -678,7 +815,7 @@ export function usePluginCopy(t, { policies = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "sf-plugin-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  for (const dir of ["scripts", "policies", "prompts", "schemas"]) {
+  for (const dir of ["scripts", "policies", "prompts", "schemas", "runtime"]) {
     fs.cpSync(path.join(PLUGIN_ROOT, dir), path.join(root, dir), {
       recursive: true
     });

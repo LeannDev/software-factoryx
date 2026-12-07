@@ -202,6 +202,11 @@ proyecto Django (en esta máquina no hay pytest).
 
 ## F5: Perfil de navegador
 
+Estado: completada. Diseño aprobado con las recomendaciones D1 a D6 en
+`docs/diseno-f5.md`. Fixtures probados con Playwright, pytest-playwright y
+axe-core reales (`tests/browser-real.test.mjs`). Queda pendiente la corrida
+real del flujo completo sobre un proyecto con interfaz.
+
 1. Requisito: el proyecto objetivo trae preinstalados las dependencias y los
    navegadores (`@playwright/test` y `@axe-core/playwright` en Node;
    `pytest-playwright` y una integración de axe en Python). El controlador
@@ -231,9 +236,10 @@ proyecto Django (en esta máquina no hay pytest).
    sin pasarle a Codex los hallazgos anteriores.
 3. Override del perfil (F4). Resuelta: `factory.config.json` versionado en la
    raíz del proyecto objetivo.
-4. Dependencias de navegador (F5): confirmar que los proyectos objetivo pueden
-   traer Playwright como dependencia de desarrollo, incluidos los binarios del
-   navegador.
+4. Dependencias de navegador (F5). Resuelta: los proyectos traen
+   `@playwright/test` y `@axe-core/playwright` (Node) o `pytest-playwright` y
+   `axe-playwright-python` (Python), con Chromium instalado; la factory lo
+   verifica y nunca lo instala.
 
 ## Pendientes detectados
 

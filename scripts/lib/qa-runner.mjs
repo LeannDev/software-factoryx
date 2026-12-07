@@ -40,7 +40,13 @@ export const ISSUE_KINDS = [
   "check_failed",
   "environment_error",
   "timeout",
-  "unparseable_output"
+  "unparseable_output",
+  // Suite de navegador (F5, lib/browser-runner.mjs).
+  "e2e_failed",
+  "a11y_violation",
+  "responsive_overflow",
+  "missing_e2e_tests",
+  "unaudited_e2e_test"
 ];
 
 /** Directorios que la busqueda de pruebas nunca recorre. */
@@ -58,7 +64,7 @@ function truncate(text, limit = DETAIL_LIMIT) {
  * @param {Record<string, string | string[]>} values
  * @returns {string[]}
  */
-function expandArgs(args, values) {
+export function expandArgs(args, values) {
   return args.flatMap(arg => {
     const whole = arg.match(/^\{([a-z_]+)\}$/);
 
@@ -82,7 +88,7 @@ function expandArgs(args, values) {
  * @param {number} options.maxBuffer
  * @param {number} options.timeout
  */
-function execute({ executable, label, args, root, env, maxBuffer, timeout }) {
+export function execute({ executable, label, args, root, env, maxBuffer, timeout }) {
   const started = Date.now();
 
   const result = spawnSync(executable, args, {
@@ -120,10 +126,14 @@ function execute({ executable, label, args, root, env, maxBuffer, timeout }) {
  *
  * @param {string} root
  * @param {string[]} patterns
+ * @param {string[]} [exclude] Patrones que se descartan.
  * @returns {string[]}
  */
-export function findTestFiles(root, patterns) {
-  const matches = globMatcher(patterns);
+export function findTestFiles(root, patterns, exclude = []) {
+  const included = globMatcher(patterns);
+  const excluded = globMatcher(exclude);
+  const matches = (/** @type {string} */ file) =>
+    included(file) && !excluded(file);
   const bases = [...new Set(patterns.map(globBase))];
   const found = new Set();
 
@@ -338,7 +348,13 @@ export function isValidQaPolicy(policy) {
     Number.isInteger(policy.max_timeout_ms) &&
     policy.max_timeout_ms >= policy.timeout_ms &&
     policy.max_output_bytes === 1048576 &&
-    policy.browser?.enabled === false
+    // Suite de navegador (F5): interruptor global y presupuesto.
+    typeof policy.browser?.allowed === "boolean" &&
+    Number.isInteger(policy.browser.timeout_ms) &&
+    policy.browser.timeout_ms > 0 &&
+    policy.browser.timeout_ms <= policy.max_timeout_ms &&
+    Number.isInteger(policy.browser.max_output_bytes) &&
+    policy.browser.max_output_bytes > 0
   );
 }
 
@@ -423,10 +439,6 @@ export function runQA(root, snapshot, policy, profile) {
         files: [],
         passed: false
       }),
-      browser: {
-        executed: false,
-        reason: "No habilitado en este perfil."
-      },
       violations,
       issues,
       passed: false
@@ -538,7 +550,11 @@ export function runQA(root, snapshot, policy, profile) {
     );
     const testsRequired =
       sourceChanged && policy.require_tests_for_source_changes;
-    const testFiles = findTestFiles(root, profile.tests.discovery);
+    const testFiles = findTestFiles(
+      root,
+      profile.tests.discovery,
+      profile.tests.discovery_exclude ?? []
+    );
 
     result.unit_tests = {
       required: testsRequired,

@@ -127,6 +127,19 @@ profile-summary.md), sin dependencias nuevas:
   migracion en migrations/: la factory ejecuta
   makemigrations --check.
 
+Si profile-summary.md indica "Navegador
+(habilitado)", escribir tambien las pruebas
+end-to-end del plan siguiendo esa seccion: en Node,
+importar siempre el fixture de la factory con
+await import(process.env.SF_BROWSER_FIXTURE). La
+factory audita cada prueba en varios anchos: las
+violaciones de accesibilidad critical y serious, el
+desborde horizontal en el ancho minimo, una prueba
+que no use el fixture y un cambio de interfaz sin
+pruebas end-to-end bloquean CODE. No modificar la
+configuracion de Playwright ni de pytest, y no
+escribir registros de accesibilidad.
+
 ## Modo de correccion
 
 Cuando recibas un archivo fix-plan.json,

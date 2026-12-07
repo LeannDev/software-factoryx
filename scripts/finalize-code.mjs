@@ -4,6 +4,8 @@ import { spawnSync } from "node:child_process";
 import { createSnapshot } from "./lib/integrity.mjs";
 import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
 import { loadTaskProfile } from "./lib/profile.mjs";
+import { runBrowser } from "./lib/browser-runner.mjs";
+import { isValidUiUxPolicy } from "./lib/interface.mjs";
 import {
   SCRIPTS_DIR,
   assert,
@@ -124,6 +126,10 @@ try {
 
   const profile = loadTaskProfile(root, task);
 
+  const uiPolicy = readJson(policyFile("ui-ux.json"));
+
+  assert(isValidUiUxPolicy(uiPolicy), "Politica UI/UX invalida.");
+
   let tests = {
     executed: false,
     passed: false,
@@ -150,13 +156,38 @@ try {
       };
     } else {
       const execution = runQA(root, before, qaPolicy, profile);
+
+      // Suite de navegador (F5): una vez por intento, solo si las
+      // pruebas unitarias pasaron. UI/UX y QA reutilizan el resultado.
+      const browser = execution.passed
+        ? runBrowser({
+            root,
+            taskDir,
+            attempt: task.attempt ?? 0,
+            snapshot: before,
+            qaPolicy,
+            uiPolicy,
+            profile
+          })
+        : {
+            enabled: profile.browser !== null,
+            executed: false,
+            passed: profile.browser === null,
+            reason: "Las pruebas unitarias no pasaron.",
+            issues: [],
+            violations: []
+          };
+
       const after = createSnapshot(root);
       const integrityPassed = after.fingerprint === before.fingerprint;
 
       tests = {
         executed: true,
         ...execution,
-        passed: execution.passed && integrityPassed,
+        violations: [...execution.violations, ...browser.violations],
+        issues: [...execution.issues, ...browser.issues],
+        browser,
+        passed: execution.passed && browser.passed && integrityPassed,
         integrity: {
           passed: integrityPassed,
           before: before.fingerprint,

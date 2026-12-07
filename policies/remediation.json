@@ -21,7 +21,12 @@
         "missing_tests",
         "empty_test_file",
         "collection_error",
-        "missing_migration"
+        "missing_migration",
+        "e2e_failed",
+        "a11y_violation",
+        "responsive_overflow",
+        "missing_e2e_tests",
+        "unaudited_e2e_test"
       ]
     },
     "SECURITY": {

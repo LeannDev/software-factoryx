@@ -7,6 +7,7 @@
 // ejecutan los chequeos y las pruebas, y en que formato informan.
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -56,12 +57,19 @@ const BASE_ENV_NAMES = [
 
 const PROFILE_KEYS = [
   "schema_version", "name", "description", "detect", "paths", "tests",
-  "interpreter", "checks", "test_command", "env", "timeout_ms"
+  "interpreter", "checks", "test_command", "env", "timeout_ms", "browser"
 ];
+
+const BROWSER_KEYS = [
+  "discovery", "requires", "config_files", "forbidden", "command", "guidance"
+];
+
+/** Directorio de los componentes que la factory carga en las pruebas (F5). */
+export const RUNTIME_DIR = path.join(PLUGIN_ROOT, "runtime");
 
 const CONFIG_KEYS = [
   "schema_version", "profile", "interpreter", "paths",
-  "env_passthrough", "skip_checks"
+  "env_passthrough", "skip_checks", "browser"
 ];
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -165,7 +173,9 @@ export function profileProblems(profile, expectedName) {
     isStringList(tests.source_extensions) &&
     isStringList(tests.discovery) && tests.discovery.length > 0 &&
     isStringList(tests.new_file_patterns) &&
-    isStringList(tests.guidance),
+    isStringList(tests.guidance) &&
+    (tests.discovery_exclude === undefined ||
+      isStringList(tests.discovery_exclude)),
     "Configuracion de pruebas invalida."
   );
 
@@ -250,9 +260,83 @@ export function profileProblems(profile, expectedName) {
   );
 
   check(
+    profile.browser === undefined || browserProblems(profile.browser).length === 0,
+    `Bloque browser invalido: ${
+      profile.browser === undefined ? "" : browserProblems(profile.browser).join(" ")
+    }`
+  );
+
+  check(
     profile.timeout_ms === undefined ||
     (Number.isInteger(profile.timeout_ms) && profile.timeout_ms > 0),
     "timeout_ms invalido."
+  );
+
+  return problems;
+}
+
+/**
+ * Problemas del bloque "browser" de un perfil (F5).
+ *
+ * @param {any} browser
+ * @returns {string[]}
+ */
+function browserProblems(browser) {
+  const problems = [];
+  const check = (/** @type {unknown} */ ok, /** @type {string} */ message) => {
+    if (!ok) problems.push(message);
+  };
+
+  if (!isPlainObject(browser)) {
+    return ["No es un objeto."];
+  }
+
+  check(
+    Object.keys(browser).every(key => BROWSER_KEYS.includes(key)),
+    "Campos desconocidos."
+  );
+  check(
+    isStringList(browser.discovery) && browser.discovery.length > 0,
+    "discovery invalido."
+  );
+  check(
+    Array.isArray(browser.requires) &&
+    browser.requires.every((/** @type {any} */ item) =>
+      isPlainObject(item) &&
+      typeof item.message === "string" &&
+      (
+        (typeof item.file === "string" && isSafeRelative(item.file) &&
+          item.args === undefined) ||
+        (item.file === undefined && isValidArgs(item.args, []))
+      )),
+    "requires invalido."
+  );
+  check(
+    isStringList(browser.config_files) &&
+    browser.config_files.length > 0 &&
+    browser.config_files.every(isSafeRelative),
+    "config_files invalido."
+  );
+  check(isStringList(browser.forbidden), "forbidden invalido.");
+  check(isStringList(browser.guidance), "guidance invalido.");
+
+  const command = browser.command;
+  check(
+    isPlainObject(command) &&
+    isValidArgs(command.args, ["artifacts", "report", "test_files", "runtime"]) &&
+    command.args.includes("{test_files}") &&
+    command.format === "junit" &&
+    isPlainObject(command.env) &&
+    Object.entries(command.env).every(([name, value]) =>
+      ENV_NAME.test(name) &&
+      !BASE_ENV_NAMES.includes(name) &&
+      !name.startsWith("SF_") &&
+      typeof value === "string" &&
+      isValidArgs([value], ["artifacts", "report", "runtime"])) &&
+    [...command.args, ...Object.values(command.env)].some(
+      (/** @type {string} */ arg) => arg.includes("{report}")
+    ),
+    "command invalido."
   );
 
   return problems;
@@ -355,6 +439,15 @@ export function configProblems(config) {
   check(
     config.skip_checks === undefined || isStringList(config.skip_checks),
     "skip_checks invalido."
+  );
+
+  check(
+    config.browser === undefined || (
+      isPlainObject(config.browser) &&
+      Object.keys(config.browser).every(key => key === "enabled") &&
+      typeof config.browser.enabled === "boolean"
+    ),
+    "browser invalido: solo admite {\"enabled\": true|false}."
   );
 
   return problems;
@@ -578,8 +671,19 @@ export function interpreterPath(root, interpreter) {
  * @param {string} interpreter Interprete resuelto.
  * @returns {any}
  */
-export function effectiveProfile(profile, config, interpreter) {
+export function effectiveProfile(profile, config, interpreter, browsersPath = null) {
   const paths = config?.paths ?? {};
+  const browserEnabled = config?.browser?.enabled === true;
+
+  if (browserEnabled && !profile.browser) {
+    throw new Error(
+      `${CONFIG_FILE} habilita el navegador, pero el perfil ${profile.name} no lo soporta.`
+    );
+  }
+
+  const browser = browserEnabled
+    ? { ...profile.browser, browsers_path: browsersPath }
+    : null;
   const unknownChecks = (config?.skip_checks ?? []).filter(
     (/** @type {string} */ name) =>
       !profile.checks.some((/** @type {any} */ item) => item.name === name)
@@ -599,6 +703,8 @@ export function effectiveProfile(profile, config, interpreter) {
       forbidden: [
         ...FACTORY_FORBIDDEN,
         ...profile.paths.forbidden,
+        // La configuracion de la suite de navegador es del proyecto.
+        ...(browser?.forbidden ?? []),
         ...(paths.forbidden ?? [])
       ],
       sensitive: [...profile.paths.sensitive, ...(paths.sensitive ?? [])]
@@ -616,8 +722,102 @@ export function effectiveProfile(profile, config, interpreter) {
         ...new Set([...profile.env.passthrough, ...(config?.env_passthrough ?? [])])
       ]
     },
-    timeout_ms: profile.timeout_ms ?? null
+    timeout_ms: profile.timeout_ms ?? null,
+    browser
   };
+}
+
+/**
+ * Directorio de navegadores de Playwright: PLAYWRIGHT_BROWSERS_PATH o
+ * la ubicacion por defecto del sistema. Hace falta registrarlo porque
+ * los procesos usan un HOME temporal.
+ *
+ * @returns {string}
+ */
+export function defaultBrowsersPath() {
+  if (process.env.PLAYWRIGHT_BROWSERS_PATH) {
+    return path.resolve(process.env.PLAYWRIGHT_BROWSERS_PATH);
+  }
+
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Caches", "ms-playwright");
+  }
+
+  if (process.platform === "win32") {
+    return path.join(
+      process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"),
+      "ms-playwright"
+    );
+  }
+
+  return path.join(os.homedir(), ".cache", "ms-playwright");
+}
+
+/**
+ * Comprueba lo que la suite de navegador necesita. Devuelve los
+ * problemas encontrados; nunca instala nada.
+ *
+ * @param {string} root
+ * @param {any} effective
+ * @param {string} tempDir
+ * @returns {string[]}
+ */
+export function browserEnvironmentProblems(root, effective, tempDir) {
+  const browser = effective.browser;
+
+  if (!browser) {
+    return [];
+  }
+
+  const problems = [];
+  const executable = interpreterPath(root, effective.interpreter);
+  const env = profileEnv(effective, tempDir);
+
+  for (const requirement of browser.requires) {
+    if (requirement.file !== undefined) {
+      if (!fs.existsSync(path.join(root, requirement.file))) {
+        problems.push(requirement.message);
+      }
+      continue;
+    }
+
+    const result = spawnSync(executable, requirement.args, {
+      cwd: root,
+      env,
+      encoding: "utf8",
+      shell: false,
+      timeout: 30000,
+      killSignal: "SIGKILL"
+    });
+
+    if (result.status !== 0 || result.error) {
+      problems.push(requirement.message);
+    }
+  }
+
+  if (!browser.config_files.some((/** @type {string} */ file) =>
+    fs.existsSync(path.join(root, file)))) {
+    problems.push(
+      `Falta la configuracion de la suite de navegador (${browser.config_files.join(", ")}).`
+    );
+  }
+
+  const browsers = browser.browsers_path;
+  const hasChromium =
+    typeof browsers === "string" &&
+    fs.existsSync(browsers) &&
+    fs.statSync(browsers).isDirectory() &&
+    fs.readdirSync(browsers).some(name => name.startsWith("chromium"));
+
+  if (!hasChromium) {
+    problems.push(
+      `No se encontro Chromium de Playwright en ${browsers}. Instalarlo con ` +
+      "\"npx playwright install chromium\" o \"playwright install chromium\", " +
+      "o indicar la ruta con PLAYWRIGHT_BROWSERS_PATH."
+    );
+  }
+
+  return problems;
 }
 
 /**
@@ -725,8 +925,14 @@ export function prepareProfile(root, tempDir) {
     );
   }
 
-  const effective = effectiveProfile(profile, config, interpreter);
-  const problems = environmentProblems(root, effective, tempDir);
+  const browsersPath = config?.browser?.enabled === true
+    ? defaultBrowsersPath()
+    : null;
+  const effective = effectiveProfile(profile, config, interpreter, browsersPath);
+  const problems = [
+    ...environmentProblems(root, effective, tempDir),
+    ...browserEnvironmentProblems(root, effective, tempDir)
+  ];
 
   if (problems.length > 0) {
     throw new Error(
@@ -739,7 +945,8 @@ export function prepareProfile(root, tempDir) {
       name: profile.name,
       sha256: profileSha,
       interpreter,
-      config_sha256: detected.config?.sha256 ?? null
+      config_sha256: detected.config?.sha256 ?? null,
+      browsers_path: browsersPath
     },
     effective
   };
@@ -780,7 +987,12 @@ export function loadTaskProfile(root, task) {
     throw new Error(`No se encontro el interprete ${record.interpreter}.`);
   }
 
-  return effectiveProfile(profile, config?.config ?? null, record.interpreter);
+  return effectiveProfile(
+    profile,
+    config?.config ?? null,
+    record.interpreter,
+    record.browsers_path ?? null
+  );
 }
 
 /**
@@ -805,6 +1017,37 @@ export function newTestFileMatcher(effective) {
   const tests = globMatcher(effective.tests.new_file_patterns);
   const allowed = allowedPathMatcher(effective);
   return file => tests(file) && allowed(file);
+}
+
+/**
+ * @param {any} effective
+ * @returns {string[]}
+ */
+function browserSummary(effective) {
+  if (!effective.browser) {
+    return [
+      "## Navegador",
+      "",
+      "No habilitado: los criterios que requieren un navegador son [manual].",
+      ""
+    ];
+  }
+
+  return [
+    "## Navegador (habilitado)",
+    "",
+    ...effective.browser.guidance.map((/** @type {string} */ line) => `- ${line}`),
+    "",
+    "Archivos de pruebas end-to-end:",
+    "",
+    ...effective.browser.discovery.map((/** @type {string} */ item) => `- \`${item}\``),
+    "",
+    "Al terminar cada prueba que usa la pagina, la factory ejecuta axe-core,",
+    "mide el desborde horizontal y toma capturas en cada viewport. Las",
+    "violaciones critical y serious, el desborde en el viewport minimo y",
+    "las pruebas fallidas bloquean CODE.",
+    ""
+  ];
 }
 
 /**
@@ -851,6 +1094,7 @@ export function profileSummary(effective) {
     "## Chequeos deterministas",
     "",
     ...(checks.length > 0 ? checks : ["- (ninguno)"]),
-    ""
+    "",
+    ...browserSummary(effective),
   ].join("\n");
 }

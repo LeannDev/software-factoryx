@@ -3,43 +3,96 @@
   "name": "python-django",
   "description": "Django con pytest y pytest-django.",
   "detect": {
-    "all": ["manage.py"],
-    "any": ["pyproject.toml", "requirements.txt", "setup.cfg", "setup.py"],
+    "all": [
+      "manage.py"
+    ],
+    "any": [
+      "pyproject.toml",
+      "requirements.txt",
+      "setup.cfg",
+      "setup.py"
+    ],
     "any_extension": [],
     "none": []
   },
   "paths": {
-    "allowed": ["**/*.py", "**/templates/**", "**/static/**"],
-    "forbidden": ["manage.py", "**/settings*.py", "**/settings/**", "**/wsgi.py", "**/asgi.py"],
-    "sensitive": ["**/migrations/**", "**/models.py", "**/urls.py"]
+    "allowed": [
+      "**/*.py",
+      "**/templates/**",
+      "**/static/**"
+    ],
+    "forbidden": [
+      "manage.py",
+      "**/settings*.py",
+      "**/settings/**",
+      "**/wsgi.py",
+      "**/asgi.py"
+    ],
+    "sensitive": [
+      "**/migrations/**",
+      "**/models.py",
+      "**/urls.py"
+    ]
   },
   "tests": {
-    "source_extensions": [".py"],
-    "discovery": ["**/test_*.py", "**/*_test.py", "**/tests.py"],
-    "new_file_patterns": ["**/test_*.py", "**/*_test.py", "**/tests.py", "**/conftest.py"],
+    "source_extensions": [
+      ".py"
+    ],
+    "discovery": [
+      "**/test_*.py",
+      "**/*_test.py",
+      "**/tests.py"
+    ],
+    "new_file_patterns": [
+      "**/test_*.py",
+      "**/*_test.py",
+      "**/tests.py",
+      "**/conftest.py"
+    ],
     "guidance": [
       "Las pruebas se ejecutan con pytest y pytest-django; la factory no instala dependencias.",
       "Los archivos de pruebas se llaman test_*.py, *_test.py o tests.py dentro de cada app.",
       "Usar la marca pytest.mark.django_db en las pruebas que acceden a la base de datos.",
       "Todo cambio en los modelos necesita su migracion en migrations/: la factory ejecuta makemigrations --check.",
       "No usar skip, xfail ni pruebas vacias: bloquean la etapa."
+    ],
+    "discovery_exclude": [
+      "tests/e2e/**"
     ]
   },
   "interpreter": {
-    "candidates": [".venv/bin/python", "venv/bin/python", "python3"],
+    "candidates": [
+      ".venv/bin/python",
+      "venv/bin/python",
+      "python3"
+    ],
     "requires": [
       {
-        "args": ["-B", "-m", "pytest", "--version"],
+        "args": [
+          "-B",
+          "-m",
+          "pytest",
+          "--version"
+        ],
         "message": "No se encontro pytest en el interprete. Instalarlo en el entorno del proyecto (pip install pytest pytest-django)."
       },
       {
-        "args": ["-B", "-c", "import pytest_django"],
+        "args": [
+          "-B",
+          "-c",
+          "import pytest_django"
+        ],
         "message": "No se encontro pytest-django en el interprete. Instalarlo en el entorno del proyecto (pip install pytest-django)."
       }
     ],
     "requires_text": [
       {
-        "files": ["pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"],
+        "files": [
+          "pytest.ini",
+          "pyproject.toml",
+          "setup.cfg",
+          "tox.ini"
+        ],
         "text": "DJANGO_SETTINGS_MODULE",
         "message": "pytest-django necesita DJANGO_SETTINGS_MODULE en pytest.ini, pyproject.toml, setup.cfg o tox.ini."
       }
@@ -49,24 +102,52 @@
     {
       "name": "syntax",
       "kind": "per_file",
-      "extensions": [".py"],
-      "args": ["-B", "-I", "-c", "import sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec')", "{file}"],
+      "extensions": [
+        ".py"
+      ],
+      "args": [
+        "-B",
+        "-I",
+        "-c",
+        "import sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec')",
+        "{file}"
+      ],
       "issue": "syntax_error"
     },
     {
       "name": "migrations",
       "kind": "once",
-      "args": ["-B", "manage.py", "makemigrations", "--check", "--dry-run"],
+      "args": [
+        "-B",
+        "manage.py",
+        "makemigrations",
+        "--check",
+        "--dry-run"
+      ],
       "issue": "check_failed",
       "match": [
-        { "stdout": "Migrations for '", "issue": "missing_migration" }
+        {
+          "stdout": "Migrations for '",
+          "issue": "missing_migration"
+        }
       ]
     }
   ],
   "test_command": {
-    "args": ["-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", "--junitxml={report}", "{test_files}"],
+    "args": [
+      "-B",
+      "-m",
+      "pytest",
+      "-p",
+      "no:cacheprovider",
+      "-q",
+      "--junitxml={report}",
+      "{test_files}"
+    ],
     "format": "junit",
-    "no_tests_exit_codes": [5]
+    "no_tests_exit_codes": [
+      5
+    ]
   },
   "env": {
     "set": {
@@ -74,5 +155,59 @@
       "PYTHONHASHSEED": "0"
     },
     "passthrough": []
+  },
+  "browser": {
+    "discovery": [
+      "tests/e2e/**/test_*.py"
+    ],
+    "requires": [
+      {
+        "args": [
+          "-B",
+          "-c",
+          "import pytest_playwright, axe_playwright_python"
+        ],
+        "message": "Faltan pytest-playwright o axe-playwright-python en el interprete (pip install pytest-playwright axe-playwright-python)."
+      }
+    ],
+    "config_files": [
+      "pytest.ini",
+      "pyproject.toml",
+      "setup.cfg",
+      "tox.ini"
+    ],
+    "forbidden": [
+      "pytest.ini",
+      "conftest.py"
+    ],
+    "command": {
+      "args": [
+        "-B",
+        "-m",
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-p",
+        "sf_browser",
+        "-q",
+        "--browser",
+        "chromium",
+        "--output",
+        "{artifacts}/results",
+        "--junitxml={report}",
+        "{test_files}"
+      ],
+      "env": {
+        "PYTHONPATH": "{runtime}",
+        "DJANGO_ALLOW_ASYNC_UNSAFE": "true"
+      },
+      "format": "junit"
+    },
+    "guidance": [
+      "Las pruebas end-to-end se escriben con pytest-playwright en tests/e2e/test_*.py, usando el fixture page.",
+      "Usar live_server de pytest-django como servidor (page.goto(live_server.url + \"/\")) y la marca pytest.mark.django_db.",
+      "La factory audita automaticamente cada prueba que usa page: no llamar a axe ni escribir registros, y no mencionar SF_BROWSER_ARTIFACTS.",
+      "No usar skip, xfail ni reintentos."
+    ]
   }
 }

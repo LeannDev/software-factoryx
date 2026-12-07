@@ -62,7 +62,8 @@ function count(value) {
  *   counts: { tests: number, pass: number, fail: number,
  *             cancelled: number, skipped: number, todo: number },
  *   failures: Failure[],
- *   skipped: string[]
+ *   skipped: string[],
+ *   cases: { name: string, status: "passed" | "failed" | "skipped" }[]
  * }} JunitResult
  */
 
@@ -95,6 +96,8 @@ export function parseJunit(xml) {
   const failures = [];
   /** @type {string[]} */
   const skipped = [];
+  /** @type {JunitResult["cases"]} */
+  const testCases = [];
 
   const cases = /<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g;
 
@@ -113,6 +116,7 @@ export function parseJunit(xml) {
       const collection =
         problem[1] === "error" && /^collection failure/i.test(message);
 
+      testCases.push({ name, status: "failed" });
       failures.push({
         kind: collection ? "collection_error" : "test_failed",
         detail: truncate(
@@ -130,6 +134,9 @@ export function parseJunit(xml) {
     if (skip) {
       const message = attributes(skip[1]).message ?? "";
       skipped.push([name, message].filter(Boolean).join(": "));
+      testCases.push({ name, status: "skipped" });
+    } else {
+      testCases.push({ name, status: "passed" });
     }
   }
 
@@ -150,6 +157,7 @@ export function parseJunit(xml) {
       todo: 0
     },
     failures,
-    skipped
+    skipped,
+    cases: testCases
   };
 }

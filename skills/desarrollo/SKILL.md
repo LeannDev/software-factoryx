@@ -267,8 +267,13 @@ Ejecutar:
 Interpretar el resultado.
 
 El controlador valida los archivos y ejecuta las
-pruebas con el runner determinista de QA. El
-resultado queda en code.json, campo tests.
+pruebas con el runner determinista de QA. Si el
+proyecto habilito el navegador (factory.config.json)
+y las pruebas unitarias pasaron, ejecuta tambien la
+suite end-to-end con la medicion de la factory
+(axe-core, desborde y capturas por viewport). El
+resultado queda en code.json, campo tests (la suite
+de navegador en tests.browser).
 
 Si finaliza correctamente, verificar que la tarea
 se encuentre en CODE/pending.
@@ -628,9 +633,15 @@ Proporcionarle:
 - Ruta absoluta de security.json.
 - Ruta absoluta de ui-ux-snapshot.json.
 - Politica policies/ui-ux.json.
+- Si ui-ux.mjs start devolvio browser.executed true:
+  las rutas absolutas de browser.screenshots y las
+  violaciones de axe no bloqueantes
+  (browser.nonblocking_violations), que tambien estan
+  en ui-ux-snapshot.json.
 
-Solicitar una auditoria estatica independiente
-de la experiencia de usuario.
+Solicitar una auditoria independiente de la
+experiencia de usuario: estatica, o con la
+evidencia de la suite de navegador si existe.
 
 Esperar el resultado del especialista.
 

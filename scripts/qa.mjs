@@ -241,11 +241,26 @@ try {
       sha256(planRaw) ===
         sha256(fs.readFileSync(planFile));
 
+    // Resultados end-to-end de la suite de navegador de CODE (F5).
+    const browserRun = code.tests?.browser;
+
     writeJson(executionFile, {
       schema_version: 1,
       task_id: taskId,
       attempt,
       ...execution,
+      browser: browserRun?.executed === true
+        ? {
+            executed: true,
+            passed: browserRun.passed,
+            files: browserRun.files,
+            counts: browserRun.counts,
+            artifacts_dir: browserRun.artifacts_dir
+          }
+        : {
+            executed: false,
+            reason: browserRun?.reason ?? "Navegador no habilitado."
+          },
       integrity: {
         passed: integrityPassed,
         before: current.fingerprint,
@@ -279,6 +294,10 @@ try {
         unit_tests: {
           executed: execution.unit_tests.executed,
           counts: execution.unit_tests.counts ?? null
+        },
+        browser: {
+          executed: browserRun?.executed === true,
+          counts: browserRun?.counts ?? null
         }
       });
     }

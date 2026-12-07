@@ -85,18 +85,44 @@ Evaluar cuando corresponda:
 Utilizar WCAG como referencia conceptual
 cuando resulte aplicable.
 
+## Evidencia de la suite de navegador
+
+Si ui-ux-snapshot.json tiene browser.executed true,
+la factory ejecuto las pruebas end-to-end en un
+navegador real y midio cada pagina en los viewports
+de la politica:
+
+- browser.nonblocking_violations: violaciones de
+  axe-core con impacto moderate o minor. Son
+  mediciones, no hipotesis: citar la regla (por
+  ejemplo, region o landmark-one-main) como
+  evidencia del hallazgo. Las critical y serious, y
+  el desborde horizontal, ya bloquearon CODE: si
+  llegaste aca, no existen.
+- browser.screenshots: rutas de capturas reales
+  (una por viewport). Revisarlas con Read, que puede
+  leer imagenes, para evaluar jerarquia, espaciado,
+  legibilidad y adaptacion a cada ancho.
+
+Basar en las capturas solo lo que se ve en ellas.
+
 ## Limitaciones
 
-La auditoria es estatica.
+Sin evidencia de navegador, la auditoria es
+estatica: no dispones de capturas, renderizado
+visual ni pruebas con usuarios.
 
-No dispones de navegador, capturas de pantalla,
-renderizado visual ni pruebas con usuarios.
+Con evidencia de navegador, las capturas muestran el
+estado final de cada prueba, no todos los estados
+de la interfaz.
 
-No afirmar que una interfaz fue renderizada.
+No afirmar que una interfaz fue renderizada si no
+hay capturas.
 
 No afirmar que se verifico visualmente
 el contraste, responsive design o comportamiento
-interactivo cuando no exista evidencia suficiente.
+interactivo cuando no exista evidencia suficiente
+(axe y capturas cuentan como evidencia).
 
 No certificar conformidad completa con WCAG.
 

@@ -4,31 +4,67 @@
   "description": "Python con pytest (incluye Flask).",
   "detect": {
     "all": [],
-    "any": ["pyproject.toml", "requirements.txt", "setup.cfg", "setup.py"],
+    "any": [
+      "pyproject.toml",
+      "requirements.txt",
+      "setup.cfg",
+      "setup.py"
+    ],
     "any_extension": [],
-    "none": ["manage.py"]
+    "none": [
+      "manage.py"
+    ]
   },
   "paths": {
-    "allowed": ["**/*.py", "**/templates/**", "**/static/**"],
-    "forbidden": ["**/config*.py", "instance/**", "**/wsgi.py"],
+    "allowed": [
+      "**/*.py",
+      "**/templates/**",
+      "**/static/**"
+    ],
+    "forbidden": [
+      "**/config*.py",
+      "instance/**",
+      "**/wsgi.py"
+    ],
     "sensitive": []
   },
   "tests": {
-    "source_extensions": [".py"],
-    "discovery": ["**/test_*.py", "**/*_test.py"],
-    "new_file_patterns": ["**/test_*.py", "**/*_test.py", "**/conftest.py"],
+    "source_extensions": [
+      ".py"
+    ],
+    "discovery": [
+      "**/test_*.py",
+      "**/*_test.py"
+    ],
+    "new_file_patterns": [
+      "**/test_*.py",
+      "**/*_test.py",
+      "**/conftest.py"
+    ],
     "guidance": [
       "Las pruebas se ejecutan con pytest; la factory no instala dependencias.",
       "Los archivos de pruebas se llaman test_*.py o *_test.py.",
       "No usar skip, xfail ni pruebas vacias: bloquean la etapa.",
       "En Flask, usar la fabrica de la aplicacion y su cliente de pruebas, sin servidor real."
+    ],
+    "discovery_exclude": [
+      "tests/e2e/**"
     ]
   },
   "interpreter": {
-    "candidates": [".venv/bin/python", "venv/bin/python", "python3"],
+    "candidates": [
+      ".venv/bin/python",
+      "venv/bin/python",
+      "python3"
+    ],
     "requires": [
       {
-        "args": ["-B", "-m", "pytest", "--version"],
+        "args": [
+          "-B",
+          "-m",
+          "pytest",
+          "--version"
+        ],
         "message": "No se encontro pytest en el interprete. Instalarlo en el entorno del proyecto (pip install pytest)."
       }
     ],
@@ -38,15 +74,34 @@
     {
       "name": "syntax",
       "kind": "per_file",
-      "extensions": [".py"],
-      "args": ["-B", "-I", "-c", "import sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec')", "{file}"],
+      "extensions": [
+        ".py"
+      ],
+      "args": [
+        "-B",
+        "-I",
+        "-c",
+        "import sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec')",
+        "{file}"
+      ],
       "issue": "syntax_error"
     }
   ],
   "test_command": {
-    "args": ["-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", "--junitxml={report}", "{test_files}"],
+    "args": [
+      "-B",
+      "-m",
+      "pytest",
+      "-p",
+      "no:cacheprovider",
+      "-q",
+      "--junitxml={report}",
+      "{test_files}"
+    ],
     "format": "junit",
-    "no_tests_exit_codes": [5]
+    "no_tests_exit_codes": [
+      5
+    ]
   },
   "env": {
     "set": {
@@ -54,5 +109,58 @@
       "PYTHONHASHSEED": "0"
     },
     "passthrough": []
+  },
+  "browser": {
+    "discovery": [
+      "tests/e2e/**/test_*.py"
+    ],
+    "requires": [
+      {
+        "args": [
+          "-B",
+          "-c",
+          "import pytest_playwright, axe_playwright_python"
+        ],
+        "message": "Faltan pytest-playwright o axe-playwright-python en el interprete (pip install pytest-playwright axe-playwright-python)."
+      }
+    ],
+    "config_files": [
+      "pytest.ini",
+      "pyproject.toml",
+      "setup.cfg",
+      "tox.ini"
+    ],
+    "forbidden": [
+      "pytest.ini",
+      "conftest.py"
+    ],
+    "command": {
+      "args": [
+        "-B",
+        "-m",
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-p",
+        "sf_browser",
+        "-q",
+        "--browser",
+        "chromium",
+        "--output",
+        "{artifacts}/results",
+        "--junitxml={report}",
+        "{test_files}"
+      ],
+      "env": {
+        "PYTHONPATH": "{runtime}"
+      },
+      "format": "junit"
+    },
+    "guidance": [
+      "Las pruebas end-to-end se escriben con pytest-playwright en tests/e2e/test_*.py, usando el fixture page.",
+      "Levantar la aplicacion en las pruebas con un servidor de pruebas propio del proyecto (por ejemplo, un fixture en tests/e2e/conftest.py).",
+      "La factory audita automaticamente cada prueba que usa page: no llamar a axe ni escribir registros, y no mencionar SF_BROWSER_ARTIFACTS.",
+      "No usar skip, xfail ni reintentos."
+    ]
   }
 }
