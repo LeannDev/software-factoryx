@@ -53,7 +53,7 @@ Reparto de responsabilidades (principio central del diseño):
 
 ### Máquina de estados (`scripts/update-task.mjs`)
 
-`task.json` tiene `stage` + `status` (`running | pending | blocked | failed`). El mapa `transitions` define las únicas transiciones válidas; `pending` significa "etapa terminada, lista para la siguiente". La única transición hacia atrás es `SECURITY:blocked → CODE:running`, y solo la autoriza `remediation.mjs`.
+`task.json` tiene `stage` + `status` (`running | pending | blocked | failed`). El mapa `transitions` define las únicas transiciones válidas; `pending` significa "etapa terminada, lista para la siguiente". Las únicas transiciones hacia atrás son `CODE|SECURITY|UI_UX|QA:blocked → CODE:running` (autocorrección), y solo las autoriza `remediation.mjs`: `update-task.mjs` exige un `remediation.json` autorizado, un `fix-plan.json` con la misma etapa de origen y el informe bloqueado archivado en `attempts/`. `REVIEWER:blocked` es terminal.
 
 Además de la transición, `update-task.mjs` hace verificaciones cruzadas por etapa: secciones obligatorias de `plan.md` (incluida la línea `UI_UX_REQUIRED: true|false` en "Especialistas necesarios" y `READY|BLOCKED` bajo "Estado"), existencia y coherencia de los informes normalizados, igualdad de `attempt` entre informes y de la huella del working tree. Al agregar una etapa nueva hay que tocar en conjunto: `transitions`, los checks de `update-task.mjs`, un script controlador, su política, el agente (si lo hay) y la sección correspondiente de la skill.
 
@@ -76,9 +76,9 @@ Además de la transición, `update-task.mjs` hace verificaciones cruzadas por et
 
 - `init-task.mjs`: exige rama `main` y working tree limpio; genera `task_id` con formato `SF-YYYYMMDD-<12 hex>` (validado por regex en los demás scripts).
 - `prepare-builder.mjs`: crea la rama `factory/<task_id>` y `build.json`. Es el único lugar que crea ramas; ningún script hace commit ni merge.
-- `remediation.mjs`: bucle de autocorrección acotado por `policies/remediation.json` (`max_retries`, severidades reintentables vs. de revisión humana). Archiva los informes de cada intento en `attempts/`, escribe `fix-plan.json` y `remediation.json`, e incrementa `task.attempt`.
-- `validate-code.mjs` / `finalize-code.mjs`: aplican `policies/code.json` (prefijos permitidos, sin borrados/symlinks/ejecutables, límites de cantidad y tamaño).
-- `lib/qa-runner.mjs`: ejecuta `node --check` y `node --test --test-reporter=tap` con entorno mínimo y sin shell; el perfil `node-native` es el único implementado.
+- `remediation.mjs`: autocorrección con un adaptador por etapa de origen (CODE, SECURITY, UI_UX, QA) que separa lo corregible (hallazgos, criterios `NOT_MET`, fallos de pruebas) de lo que detiene el flujo (integridad, auditoría incompleta, `CRITICAL` de seguridad, `NOT_VERIFIED`, timeout). Presupuesto compartido por tarea según `policies/remediation.json` (v2). Archiva en `attempts/<nnn>/` los informes de la etapa de origen y de las anteriores, escribe `fix-plan.json` y `remediation.json`, e incrementa `task.attempt`. Tras cada corrección se repite todo desde SECURITY. Las constantes compartidas están en `lib/remediation.mjs`.
+- `validate-code.mjs` / `finalize-code.mjs`: aplican `policies/code.json` (prefijos permitidos, sin borrados/symlinks/ejecutables, límites de cantidad y tamaño). En modo de corrección solo se pueden tocar los `allowed_files` del `fix-plan` y, si la política lo permite, crear `tests/**/*.test.*`. `finalize-code.mjs` además ejecuta las pruebas con el runner de QA y bloquea CODE si fallan, antes de las auditorías.
+- `lib/qa-runner.mjs`: ejecuta `node --check` y `node --test --test-reporter=tap` con entorno mínimo y sin shell; el perfil `node-native` es el único implementado. Devuelve `issues` tipados (`syntax_error`, `test_failed`, `missing_tests`, `timeout`, etc.) con extractos de la salida, que la autocorrección usa para decidir y para informar a CODE.
 - `policies/*.json`: configuración vinculante de cada etapa (`schema_version: 1`). Los scripts las resuelven relativas a su propia ubicación (`import.meta.url` → raíz del plugin), no al proyecto objetivo; las skills prohíben modificarlas durante una tarea.
 
 ## Convenciones al modificar el plugin

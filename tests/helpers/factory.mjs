@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createSnapshot } from "../../scripts/lib/integrity.mjs";
 
 export const PLUGIN_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -219,6 +220,31 @@ export const SOURCE_FILES = {
   ].join("\n")
 };
 
+// Archivo marcador fuera del repositorio: una prueba que falla si
+// existe. Permite que las pruebas pasen en CODE y fallen en QA sin
+// modificar el working tree (y por lo tanto sin romper la integridad).
+export function useMarker(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-marker-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return path.join(dir, "fallar");
+}
+
+export function markerFiles(marker) {
+  return {
+    ...SOURCE_FILES,
+    "tests/marker.test.mjs": [
+      'import test from "node:test";',
+      'import assert from "node:assert/strict";',
+      'import fs from "node:fs";',
+      "",
+      'test("marcador", () => {',
+      `  assert.equal(fs.existsSync(${JSON.stringify(marker)}), false);`,
+      "});",
+      ""
+    ].join("\n")
+  };
+}
+
 export class FactoryRepo {
   constructor({ env = {}, pluginRoot = PLUGIN_ROOT } = {}) {
     this.pluginRoot = pluginRoot;
@@ -370,8 +396,10 @@ export class FactoryRepo {
     return this.ok("finalize-code.mjs", [this.taskId]);
   }
 
+  // Archivos modificados o nuevos del working tree, como los ve
+  // el snapshot de los controladores.
   changedFiles() {
-    return Object.keys(SOURCE_FILES).sort();
+    return createSnapshot(this.root).files.map(item => item.file);
   }
 
   runSecurity(report) {

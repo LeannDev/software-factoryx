@@ -1,8 +1,13 @@
+import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { createSnapshot } from "./lib/integrity.mjs";
+import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
 import {
   SCRIPTS_DIR,
+  assert,
   assertTaskId,
+  policyFile,
   errorMessage,
   printFailure,
   printResult,
@@ -108,6 +113,56 @@ try {
     validationProcess.status === 0 &&
     validation.passed === true;
 
+  // Ejecutar las pruebas con el mismo runner determinista de QA,
+  // para detectar fallos antes de las auditorias.
+  const qaPolicy = JSON.parse(
+    fs.readFileSync(policyFile("qa.json"), "utf8")
+  );
+
+  assert(isValidQaPolicy(qaPolicy), "Politica QA invalida.");
+
+  let tests = {
+    executed: false,
+    passed: false,
+    reason: "La implementacion no supero las validaciones previas."
+  };
+
+  if (
+    report.status === "IMPLEMENTED" &&
+    validationPassed &&
+    report.blockers.length === 0
+  ) {
+    const before = createSnapshot(root);
+
+    if (before.fingerprint !== validation.fingerprint) {
+      tests = {
+        executed: false,
+        passed: false,
+        reason: "El contenido cambio despues de la validacion.",
+        integrity: {
+          passed: false,
+          before: validation.fingerprint,
+          after: before.fingerprint
+        }
+      };
+    } else {
+      const execution = runQA(root, before, qaPolicy);
+      const after = createSnapshot(root);
+      const integrityPassed = after.fingerprint === before.fingerprint;
+
+      tests = {
+        executed: true,
+        ...execution,
+        passed: execution.passed && integrityPassed,
+        integrity: {
+          passed: integrityPassed,
+          before: before.fingerprint,
+          after: after.fingerprint
+        }
+      };
+    }
+  }
+
   let finalStatus;
 
   if (report.status === "FAILED") {
@@ -117,6 +172,8 @@ try {
   } else if (!validationPassed) {
     finalStatus = "blocked";
   } else if (report.blockers.length > 0) {
+    finalStatus = "blocked";
+  } else if (!tests.passed) {
     finalStatus = "blocked";
   } else {
     finalStatus = "pending";
@@ -135,6 +192,7 @@ try {
       ...validation,
       passed: validationPassed
     },
+    tests,
     outcome: finalStatus
   };
 

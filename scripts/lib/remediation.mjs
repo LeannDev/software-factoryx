@@ -1,0 +1,106 @@
+// @ts-check
+// Definiciones compartidas de la autocorreccion (F3).
+
+import { ISSUE_KINDS } from "./qa-runner.mjs";
+
+/** Etapas que pueden devolver trabajo a CODE. REVIEWER no. */
+export const REMEDIABLE_STAGES = ["CODE", "SECURITY", "UI_UX", "QA"];
+
+/** Informes de cada etapa, en orden de ejecucion. */
+export const STAGE_FILES = {
+  CODE: ["code-report.json", "code-validation.json", "code.json"],
+  SECURITY: ["security-snapshot.json", "security-report.json", "security.json"],
+  UI_UX: ["ui-ux-snapshot.json", "ui-ux-report.json", "ui-ux.json"],
+  QA: ["qa-snapshot.json", "qa-execution.json", "qa-report.json", "qa.json"]
+};
+
+/** Informe normalizado de cada etapa. */
+export const STAGE_RESULT = {
+  CODE: "code.json",
+  SECURITY: "security.json",
+  UI_UX: "ui-ux.json",
+  QA: "qa.json"
+};
+
+/** Archivos de prueba que CODE puede crear durante una correccion. */
+export const NEW_TEST_FILE_PATTERN = /^tests\/(?:[^/]+\/)*[^/]+\.test\.(?:js|mjs|cjs)$/;
+
+const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
+
+/**
+ * @param {unknown} value
+ * @param {string[]} allowed
+ */
+function isSubset(value, allowed) {
+  return (
+    Array.isArray(value) &&
+    value.every(item => allowed.includes(item))
+  );
+}
+
+/**
+ * @param {any} policy Contenido de policies/remediation.json.
+ * @returns {boolean}
+ */
+export function isValidRemediationPolicy(policy) {
+  const stages = policy?.stages;
+
+  return (
+    policy?.schema_version === 2 &&
+    typeof policy.enabled === "boolean" &&
+    Number.isInteger(policy.max_retries) &&
+    policy.max_retries >= 0 &&
+    policy.max_retries <= 5 &&
+    Number.isInteger(policy.max_feedback_bytes) &&
+    policy.max_feedback_bytes > 0 &&
+    policy.require_complete_audit === true &&
+    policy.require_integrity === true &&
+    policy.require_full_reaudit === true &&
+    policy.allow_scope_expansion === false &&
+    typeof policy.allow_new_test_files === "boolean" &&
+    stages && typeof stages === "object" &&
+    JSON.stringify(Object.keys(stages).sort()) ===
+      JSON.stringify([...REMEDIABLE_STAGES].sort()) &&
+    isSubset(stages.CODE.retryable_issues, ISSUE_KINDS) &&
+    isSubset(stages.QA.retryable_issues, ISSUE_KINDS) &&
+    !stages.CODE.retryable_issues.includes("timeout") &&
+    !stages.QA.retryable_issues.includes("timeout") &&
+    ["SECURITY", "UI_UX", "QA"].every(stage =>
+      isSubset(stages[stage].retryable_severities, SEVERITIES) &&
+      isSubset(stages[stage].human_review_severities, SEVERITIES)
+    ) &&
+    stages.SECURITY.human_review_severities.includes("CRITICAL") &&
+    isSubset(stages.QA.retryable_criteria, ["NOT_MET"])
+  );
+}
+
+/**
+ * Indica si el informe archivado de la etapa de origen acredita un
+ * bloqueo valido sobre el fingerprint que se va a corregir.
+ *
+ * @param {string} stage
+ * @param {any} result Informe normalizado archivado.
+ * @param {string} taskId
+ * @param {string} fingerprint
+ * @returns {boolean}
+ */
+export function isValidBlockedResult(stage, result, taskId, fingerprint) {
+  if (result?.task_id !== taskId || result.outcome !== "blocked") {
+    return false;
+  }
+
+  if (stage === "CODE") {
+    return (
+      result.validation?.passed === true &&
+      result.validation.fingerprint === fingerprint &&
+      result.tests?.executed === true &&
+      result.tests.integrity?.passed === true
+    );
+  }
+
+  return (
+    result.decision === "BLOCK" &&
+    result.integrity?.passed === true &&
+    result.integrity.after === fingerprint
+  );
+}

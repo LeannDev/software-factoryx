@@ -2,9 +2,12 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   SOURCE_FILES,
   codeReport,
+  markerFiles,
+  useMarker,
   qaFinding,
   qaReport,
   securityReport,
@@ -130,35 +133,23 @@ test("QA: una evaluacion completa aprueba", t => {
 });
 
 test("QA: pruebas fallidas bloquean sin invocar al agente", t => {
+  const marker = useMarker(t);
   const repo = useRepo(t);
-  repo.toUiUxPending({
-    files: {
-      ...SOURCE_FILES,
-      "src/sum.mjs": "export function sum(a, b) {\n  return a - b;\n}\n"
-    }
-  });
+  repo.toUiUxPending({ files: markerFiles(marker) });
+
+  // Las pruebas pasaron en CODE; el marcador las hace fallar en QA.
+  fs.writeFileSync(marker, "");
   const result = repo.run("qa.mjs", ["start", repo.taskId]);
 
   assert.equal(result.status, 1);
   assert.equal(result.json.decision, "BLOCK");
   assert.equal(result.json.result.agent_executed, false);
   assert.ok(result.json.result.violations.includes("Existen pruebas fallidas."));
-  assert.equal(repo.state(), "QA:blocked");
-});
-
-test("QA: JavaScript sin pruebas unitarias bloquea", t => {
-  const repo = useRepo(t);
-  repo.toUiUxPending({
-    files: { "src/sum.mjs": SOURCE_FILES["src/sum.mjs"] },
-    report: codeReport({ files_created: ["src/sum.mjs"], tests_created: [] })
-  });
-  const result = repo.run("qa.mjs", ["start", repo.taskId]);
-
-  assert.equal(result.json.decision, "BLOCK");
-  assert.ok(
-    result.json.result.violations
-      .includes("No existen archivos de pruebas unitarias.")
+  assert.deepEqual(
+    result.json.result.issues.map(issue => issue.kind),
+    ["test_failed"]
   );
+  assert.equal(repo.state(), "QA:blocked");
 });
 
 test("QA: un criterio no cumplido bloquea", t => {

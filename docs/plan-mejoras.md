@@ -89,6 +89,10 @@ numerados o con énfasis, rechaza secciones duplicadas y acepta la línea
 
 ## F3: Autocorrección generalizada
 
+Estado: completada. Diseño aprobado e implementado en `docs/diseno-f3.md`.
+Incluye la ejecución de pruebas en CODE, que surgió de las pruebas reales del
+flujo (tests escritos sin ejecutar que fallaban recién en QA). Se adelantó a F2.
+
 1. Transiciones nuevas `UI_UX:blocked → CODE:running` y
    `QA:blocked → CODE:running`, autorizadas solo por `remediation.mjs`.
 2. Adaptadores por etapa que definen qué informes se archivan y qué es
@@ -170,6 +174,12 @@ numerados o con énfasis, rechaza secciones duplicadas y acepta la línea
 4. Dependencias de navegador (F5): confirmar que los proyectos objetivo pueden
    traer Playwright como dependencia de desarrollo, incluidos los binarios del
    navegador.
+
+## Pendientes detectados
+
+- `minimum_passed_tests: 1` no protege de verdad: Node cuenta como prueba
+  exitosa un archivo de tests sin ningún test. Revisarlo en F4, al definir los
+  perfiles por stack.
 
 ## Fuera de alcance por ahora
 

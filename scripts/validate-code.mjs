@@ -16,6 +16,7 @@ import {
   taskDirectory,
   writeJson
 } from "./lib/common.mjs";
+import { NEW_TEST_FILE_PATTERN } from "./lib/remediation.mjs";
 
 try {
   const taskId = process.argv[2];
@@ -212,7 +213,12 @@ try {
     );
 
     for (const item of changedFiles) {
-      if (!allowedFiles.has(item.file)) {
+      const newTestFile =
+        fixPlan.allow_new_test_files === true &&
+        item.status === "??" &&
+        NEW_TEST_FILE_PATTERN.test(item.file);
+
+      if (!allowedFiles.has(item.file) && !newTestFile) {
         violations.push(
           `Archivo fuera de la correccion autorizada: ${item.file}`
         );

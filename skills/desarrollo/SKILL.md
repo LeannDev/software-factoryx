@@ -252,10 +252,19 @@ Ejecutar:
 
 Interpretar el resultado.
 
+El controlador valida los archivos y ejecuta las
+pruebas con el runner determinista de QA. El
+resultado queda en code.json, campo tests.
+
 Si finaliza correctamente, verificar que la tarea
 se encuentre en CODE/pending.
 
-Si devuelve blocked o failed, informar el resultado
+Si devuelve blocked:
+
+- Informar las violaciones o los fallos de pruebas.
+- Continuar a Autocorreccion.
+
+Si devuelve failed, informar el resultado
 y detener el flujo.
 
 Si ocurre un error inesperado y la tarea permanece
@@ -265,9 +274,10 @@ en CODE/running, intentar registrar:
 
 Informar cualquier error de actualizacion.
 
-No corregir automaticamente las infracciones.
+No corregir las infracciones fuera del
+circuito de Autocorreccion.
 No eliminar los cambios.
-No realizar reintentos automaticos.
+No ejecutar las pruebas directamente.
 
 ### Finalizacion
 
@@ -281,7 +291,10 @@ que produzcan modificaciones de codigo.
 No solicitar aprobacion humana para iniciar
 la auditoria.
 
-Si CODE no finalizo correctamente, detener el flujo.
+Si CODE quedo en CODE/blocked, continuar a
+Autocorreccion. En cualquier otro caso en que
+CODE no haya finalizado correctamente, detener
+el flujo.
 
 ## Etapa 5 - SECURITY
 
@@ -394,12 +407,22 @@ el controlador remediation.mjs.
 
 No sustituir a los agentes especialistas.
 
-## Autocorreccion de SECURITY
+## Autocorreccion
+
+El circuito de autocorreccion permite devolver el
+trabajo a CODE cuando CODE, SECURITY, UI/UX o QA
+bloquean por un problema corregible. REVIEWER no
+forma parte del circuito.
+
+El controlador remediation.mjs decide si el
+bloqueo es corregible y administra un presupuesto
+de reintentos compartido por toda la tarea.
 
 ### Autorizacion
 
-Continuar solamente si la tarea se encuentra
-en SECURITY/blocked.
+Continuar solamente si la tarea se encuentra en
+CODE/blocked, SECURITY/blocked, UI_UX/blocked
+o QA/blocked.
 
 Ejecutar:
 
@@ -409,6 +432,7 @@ Interpretar el resultado JSON.
 
 Si la decision es STOP:
 
+- Informar la etapa de origen.
 - Informar los motivos.
 - Informar los intentos utilizados.
 - No volver a ejecutar CODE.
@@ -424,6 +448,7 @@ Si la decision es ERROR:
 Si la decision es RETRY:
 
 - Verificar que la tarea este en CODE/running.
+- Conservar la etapa de origen (source_stage).
 - Conservar el numero de intento.
 - Conservar la ruta de fix-plan.json.
 - Continuar a Correccion.
@@ -443,6 +468,7 @@ Proporcionar:
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Ruta absoluta de fix-plan.json.
+- Etapa de origen del bloqueo.
 - Politica de CODE.
 - Numero de intento.
 
@@ -467,39 +493,44 @@ Ejecutar:
 
    node "${CLAUDE_PLUGIN_ROOT}/scripts/finalize-code.mjs" "<task_id>"
 
+Si CODE vuelve a quedar en CODE/blocked,
+volver a Autorizacion.
+
 Si ocurre un error y la tarea permanece
 en CODE/running, intentar registrar:
 
    node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" CODE failed
 
-Si CODE no finaliza correctamente, detener el flujo.
+Si CODE falla, detener el flujo.
 
 ### Nueva auditoria
 
 Si la correccion finalizo correctamente
-y la tarea esta en CODE/pending:
+y la tarea esta en CODE/pending, repetir
+todas las etapas posteriores, sin importar
+que etapa origino la correccion:
 
-- Ejecutar nuevamente la etapa SECURITY completa.
-- Generar un nuevo snapshot.
-- Invocar una nueva ejecucion de SECURITY.
-- Auditar toda la implementacion.
-- No limitar la auditoria a los hallazgos anteriores.
-- Aplicar nuevamente la politica de seguridad.
+1. SECURITY completa, con un nuevo snapshot y
+   una nueva ejecucion del especialista.
+2. UI/UX, con una nueva decision del controlador.
+3. QA, con una nueva ejecucion del runner y,
+   si corresponde, del agente.
 
-Si SECURITY vuelve a bloquear:
+Auditar toda la implementacion en cada etapa.
+No limitar las auditorias a los problemas
+anteriores.
 
-- Volver a Autocorreccion.
+Si cualquiera de esas etapas vuelve a bloquear:
+
+- Volver a Autorizacion.
 - Consultar siempre el controlador.
 - Nunca aumentar manualmente el limite de intentos.
-
-Si SECURITY devuelve PASS, finalizar el circuito
-de autocorreccion y continuar a UI/UX.
 
 Si el controlador determina STOP o ERROR,
 detener todo el flujo.
 
-No ejecutar UI/UX hasta que SECURITY apruebe
-la implementacion del intento vigente.
+No ejecutar una etapa hasta que la anterior
+apruebe la implementacion del intento vigente.
 
 ## Etapa 6 - UI/UX
 
@@ -597,9 +628,10 @@ Si devuelve PASS:
 
 Si devuelve BLOCK:
 
+- Verificar UI_UX/blocked.
 - Informar los hallazgos bloqueantes.
 - Informar problemas de cobertura o integridad.
-- Detener el flujo.
+- Continuar a Autocorreccion.
 
 Si devuelve ERROR:
 
@@ -616,8 +648,9 @@ Informar cualquier error de actualizacion.
 ### Restricciones
 
 No modificar codigo durante UI/UX.
-No corregir hallazgos automaticamente.
-No volver a invocar CODE.
+No corregir hallazgos fuera del circuito
+de Autocorreccion.
+Volver a CODE solo mediante remediation.mjs.
 No modificar politicas.
 No omitir la auditoria cuando sea requerida.
 
@@ -646,10 +679,11 @@ El controlador es responsable de la ejecucion.
 
 Si devuelve BLOCK:
 
+- Verificar QA/blocked.
 - Informar los errores de sintaxis o pruebas.
 - Informar problemas de integridad.
 - No invocar al agente QA.
-- Detener el flujo.
+- Continuar a Autocorreccion.
 
 Si devuelve ERROR:
 
@@ -716,10 +750,11 @@ Si devuelve PASS:
 
 Si devuelve BLOCK:
 
+- Verificar QA/blocked.
 - Informar criterios no satisfechos.
 - Informar hallazgos bloqueantes.
 - Informar limitaciones.
-- Detener el flujo.
+- Continuar a Autocorreccion.
 
 Si devuelve ERROR:
 
@@ -737,8 +772,8 @@ No modificar codigo.
 No ejecutar comandos fuera del controlador.
 No instalar dependencias.
 No utilizar navegador.
-No realizar correcciones automaticas.
-No volver a invocar CODE.
+No corregir fuera del circuito de Autocorreccion.
+Volver a CODE solo mediante remediation.mjs.
 
 ## Etapa 8 - REVIEWER
 
@@ -833,8 +868,10 @@ Informar:
 - Archivos de informes generados.
 - Advertencias y limitaciones.
 - Proxima etapa, si corresponde.
+- Resultado de las pruebas ejecutadas en CODE.
 - Cantidad de correcciones automaticas.
 - Limite de correcciones permitido.
+- Etapa de origen de cada correccion.
 - Historial de resultados por intento.
 - Hallazgos bloqueantes iniciales.
 - Hallazgos bloqueantes de la ultima auditoria.

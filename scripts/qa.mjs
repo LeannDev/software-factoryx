@@ -5,7 +5,7 @@ import {
   createSnapshot,
   normalizeReviewedFiles
 } from "./lib/integrity.mjs";
-import { runQA } from "./lib/qa-runner.mjs";
+import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
 import {
   assert,
   assertTaskId,
@@ -85,30 +85,7 @@ try {
   const policy = JSON.parse(policyRaw);
 
   assert(
-    policy.schema_version === 1 &&
-    policy.required === true &&
-    policy.profile === "node-native" &&
-    JSON.stringify(policy.syntax_extensions) ===
-      JSON.stringify([".js", ".mjs", ".cjs"]) &&
-    policy.require_unit_tests_for_javascript === true &&
-    policy.minimum_passed_tests === 1 &&
-    policy.allow_failed_tests === false &&
-    policy.allow_skipped_tests === false &&
-    policy.allow_todo_tests === false &&
-    Array.isArray(policy.blocking_severities) &&
-    policy.blocking_severities.length > 0 &&
-    policy.blocking_severities.every(severity =>
-      ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
-        .includes(severity)
-    ) &&
-    policy.blocking_severities.includes("CRITICAL") &&
-    policy.allow_code_modifications === false &&
-    policy.allow_dependency_installation === false &&
-    policy.require_integrity === true &&
-    policy.require_agent_review === true &&
-    policy.timeout_ms === 60000 &&
-    policy.max_output_bytes === 1048576 &&
-    policy.browser?.enabled === false,
+    isValidQaPolicy(policy),
     "Politica QA invalida."
   );
 
@@ -263,6 +240,7 @@ try {
         execution_passed: execution.passed,
         agent_executed: false,
         violations: execution.violations,
+        issues: execution.issues,
         integrity: {
           passed: integrityPassed,
           before: current.fingerprint,

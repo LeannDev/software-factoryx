@@ -12,6 +12,7 @@ import {
 } from "../scripts/lib/plan.mjs";
 import {
   buildPlan,
+  codeReport,
   qaFinding,
   qaReport,
   useRepo,
@@ -182,7 +183,7 @@ test("QA aplica blocking_severities de la politica", t => {
   assert.equal(repo.state(), "QA:pending");
 });
 
-test("QA rechaza una politica sin CRITICAL como bloqueante", t => {
+test("una politica QA sin CRITICAL como bloqueante se rechaza", t => {
   const pluginRoot = usePluginCopy(t, {
     policies: {
       "qa.json": policy => ({ ...policy, blocking_severities: ["HIGH"] })
@@ -190,10 +191,15 @@ test("QA rechaza una politica sin CRITICAL como bloqueante", t => {
   });
 
   const repo = useRepo(t, { pluginRoot });
-  repo.toUiUxPending();
-  const result = repo.run("qa.mjs", ["start", repo.taskId]);
+  repo.toBuilderPending();
+  repo.ok("update-task.mjs", [repo.taskId, "CODE", "running"]);
+  repo.writeSources();
+  repo.writeTaskFile("code-report.json", codeReport());
+
+  // CODE ya usa la politica QA para ejecutar las pruebas.
+  const result = repo.run("finalize-code.mjs", [repo.taskId]);
 
   assert.equal(result.status, 1);
   assert.match(result.json.error, /Politica QA invalida/);
-  assert.equal(repo.state(), "UI_UX:pending");
+  assert.equal(repo.state(), "CODE:running");
 });

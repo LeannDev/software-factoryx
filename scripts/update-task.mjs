@@ -5,6 +5,7 @@ import { createSnapshot, git } from "./lib/integrity.mjs";
 import {
   assertTaskId,
   errorMessage,
+  policyFile,
   printFailure,
   printResult,
   projectRoot as findProjectRoot,
@@ -17,6 +18,12 @@ import {
   readPlanStatus,
   readUiUxFlag
 } from "./lib/plan.mjs";
+import {
+  REMEDIABLE_STAGES,
+  STAGE_RESULT,
+  isValidBlockedResult,
+  isValidRemediationPolicy
+} from "./lib/remediation.mjs";
 
 const transitions = {
   "INPUT:pending": [
@@ -42,6 +49,10 @@ const transitions = {
     "CODE:blocked",
     "CODE:failed"
   ],
+  // Autocorreccion: solo la autoriza remediation.mjs.
+  "CODE:blocked": [
+    "CODE:running"
+  ],
   "CODE:pending": [
     "SECURITY:running"
   ],
@@ -61,6 +72,9 @@ const transitions = {
     "UI_UX:blocked",
     "UI_UX:failed"
   ],
+  "UI_UX:blocked": [
+    "CODE:running"
+  ],
   "UI_UX:pending": [
     "QA:running"
   ],
@@ -68,6 +82,9 @@ const transitions = {
     "QA:pending",
     "QA:blocked",
     "QA:failed"
+  ],
+  "QA:blocked": [
+    "CODE:running"
   ],
   "QA:pending": [
     "REVIEWER:running"
@@ -220,21 +237,35 @@ try {
     }
 
     if (newStatus === "running") {
-      if (
-        task.stage === "SECURITY" &&
-        task.status === "blocked"
-      ) {
-        const remediation = readJson(path.join(taskDir, "remediation.json"));
+      if (task.status === "blocked") {
+        // Correccion autorizada por remediation.mjs.
+        const remediationPolicy = readJson(
+          policyFile("remediation.json")
+        );
 
-        const fixPlan = readJson(path.join(taskDir, "fix-plan.json"));
+        const remediation = readJson(
+          path.join(taskDir, "remediation.json")
+        );
+
+        const fixPlan = readJson(
+          path.join(taskDir, "fix-plan.json")
+        );
 
         if (
+          !isValidRemediationPolicy(remediationPolicy) ||
+          !REMEDIABLE_STAGES.includes(task.stage) ||
+          remediation.schema_version !== 2 ||
           remediation.task_id !== taskId ||
           remediation.status !== "authorized" ||
           !Number.isInteger(remediation.retries_used) ||
           remediation.retries_used < 1 ||
-          remediation.retries_used > 2 ||
+          remediation.retries_used >
+            remediationPolicy.max_retries ||
+          remediation.history?.at(-1)?.source_stage !==
+            task.stage ||
+          fixPlan.schema_version !== 2 ||
           fixPlan.task_id !== taskId ||
+          fixPlan.source_stage !== task.stage ||
           fixPlan.attempt !== remediation.retries_used ||
           fixPlan.previous_fingerprint !==
           remediation.previous_fingerprint
@@ -248,24 +279,25 @@ try {
           remediation.retries_used - 1
         ).padStart(3, "0");
 
-        const previousSecurity = readJson(
+        const archivedResult = readJson(
           path.join(
             taskDir,
             "attempts",
             previousAttempt,
-            "security.json"
+            STAGE_RESULT[task.stage]
           )
         );
 
         if (
-          previousSecurity.task_id !== taskId ||
-          previousSecurity.decision !== "BLOCK" ||
-          previousSecurity.integrity?.passed !== true ||
-          previousSecurity.integrity?.after !==
-          remediation.previous_fingerprint
+          !isValidBlockedResult(
+            task.stage,
+            archivedResult,
+            taskId,
+            remediation.previous_fingerprint
+          )
         ) {
           throw new Error(
-            "No existe una auditoria valida para corregir."
+            "No existe un bloqueo valido para corregir."
           );
         }
 
@@ -290,7 +322,8 @@ try {
       if (
         report.task_id !== taskId ||
         report.status !== "IMPLEMENTED" ||
-        report.validation?.passed !== true
+        report.validation?.passed !== true ||
+        report.tests?.passed !== true
       ) {
         throw new Error(
           "El resultado de CODE no es valido."

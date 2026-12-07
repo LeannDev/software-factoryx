@@ -213,14 +213,14 @@ test("remediation: hallazgos fuera de los archivos modificados detienen", t => {
   assert.equal(result.json.decision, "STOP");
 });
 
-test("remediation: exige SECURITY/blocked", t => {
+test("remediation: exige una etapa bloqueada", t => {
   const repo = useRepo(t);
   repo.toSecurityPending();
   const result = repo.run("remediation.mjs", [repo.taskId]);
 
   assert.equal(result.status, 1);
   assert.equal(result.json.decision, "ERROR");
-  assert.match(result.json.error, /no esta en SECURITY\/blocked/);
+  assert.match(result.json.error, /no esta bloqueada en una etapa corregible/);
 });
 
 function fixAndFinalize(repo, content) {
@@ -273,9 +273,13 @@ test("remediation: se detiene al agotar el limite de reintentos", t => {
   const repo = useRepo(t);
   securityBlocked(repo);
 
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
     repo.ok("remediation.mjs", [repo.taskId]);
-    fixAndFinalize(repo, `export const sum = ${attempt};\n`);
+    fixAndFinalize(
+      repo,
+      `export function sum(a, b) {\n  return a + b + ${attempt} - ${attempt};\n}\n`
+    );
+    assert.equal(repo.state(), "CODE:pending");
     repo.runSecurity(
       securityReport(repo.changedFiles(), { findings: [securityFinding()] })
     );
@@ -286,5 +290,5 @@ test("remediation: se detiene al agotar el limite de reintentos", t => {
 
   assert.equal(result.json.decision, "STOP");
   assert.ok(result.json.reasons.includes("Limite de reintentos alcanzado."));
-  assert.equal(result.json.retries_used, 2);
+  assert.equal(result.json.retries_used, 3);
 });

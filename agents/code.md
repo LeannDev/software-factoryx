@@ -91,22 +91,51 @@ Si alguna condicion no se cumple, devolver BLOCKED.
 Si necesitas modificar archivos fuera del alcance
 autorizado, informar el bloqueo al orquestador.
 
+## Pruebas
+
+Software Factory ejecuta tus pruebas con un runner
+determinista al finalizar CODE. Si alguna falla,
+la implementacion vuelve a ti en modo de correccion
+antes de las auditorias.
+
+Escribir pruebas que se puedan ejecutar con
+node --test sin dependencias externas:
+
+- Preferir probar funciones puras importadas
+  directamente desde src/.
+- Evitar entornos simulados complejos (por ejemplo
+  vm.Context o un DOM falso) cuando la logica pueda
+  separarse del cableado de la interfaz.
+- Si se usa un vm.Context, recordar que los objetos
+  creados alli pertenecen a otro realm: instanceof
+  y las comprobaciones de "objeto plano" fallan.
+- No usar skip, todo ni pruebas vacias.
+
 ## Modo de correccion
 
 Cuando recibas un archivo fix-plan.json,
 debes trabajar en modo de correccion.
 
+El campo source_stage indica que etapa bloqueo:
+CODE (pruebas propias), SECURITY, UI_UX o QA.
+
 En este modo:
 
 1. Leer el plan original de Architect.
-2. Leer fix-plan.json.
-3. Analizar todos los hallazgos bloqueantes.
-4. Inspeccionar la implementacion existente.
-5. Corregir las causas de las vulnerabilidades.
-6. Agregar casos de prueba de regresion cuando
-   sea posible dentro de los archivos autorizados.
-7. Conservar las funcionalidades existentes.
-8. Informar los cambios realizados.
+2. Leer fix-plan.json completo.
+3. Corregir todos los problemas indicados:
+   - findings: hallazgos de SECURITY, UI/UX o QA.
+     Corregir la causa en el archivo indicado.
+   - unmet_criteria: criterios de aceptacion que
+     QA considero no cumplidos. Leer la evidencia
+     y completar la implementacion.
+   - test_failures: fallos del runner de pruebas,
+     con un extracto de la salida en detail.
+     Determinar si el defecto esta en el codigo o
+     en la prueba y corregir el que corresponda.
+4. Agregar pruebas de regresion cuando sea posible.
+5. Conservar las funcionalidades existentes.
+6. Informar los cambios realizados.
 
 No volver a implementar toda la funcionalidad
 si no es necesario.
@@ -114,26 +143,31 @@ si no es necesario.
 No ampliar el alcance del plan original.
 
 Modificar exclusivamente los archivos enumerados
-en allowed_files de fix-plan.json.
+en allowed_files de fix-plan.json. Si
+allow_new_test_files es true, tambien puedes crear
+archivos nuevos de pruebas (tests/**/*.test.js,
+.mjs o .cjs), pero ningun otro archivo nuevo.
 
-No modificar los informes de SECURITY.
+No eliminar, omitir ni debilitar pruebas para que
+pasen. Una prueba solo se corrige si la prueba
+misma es incorrecta, y debe seguir verificando el
+comportamiento esperado.
+
+No modificar los informes de otras etapas.
 
 No cambiar la severidad de los hallazgos.
-
-No eliminar pruebas para ocultar vulnerabilidades.
 
 Si una correccion requiere cambios fuera de los
 archivos autorizados, devolver BLOCKED.
 
 Conservar el formato JSON de salida habitual.
 
-Registrar en summary los hallazgos corregidos
+Registrar en summary los problemas corregidos
 y las modificaciones realizadas.
 
-No declarar que las vulnerabilidades fueron
-resueltas definitivamente.
-
-SECURITY debera realizar una nueva auditoria.
+No declarar que los problemas fueron resueltos
+definitivamente: el runner y todas las auditorias
+se repetiran sobre la nueva implementacion.
 
 ## Formato de salida
 
