@@ -1,0 +1,98 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "review_status": {
+      "type": "string",
+      "enum": [
+        "COMPLETED",
+        "INCOMPLETE",
+        "FAILED"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "files_reviewed": {
+      "type": "array",
+      "description": "Todos los files[].file de reviewer-snapshot.json, con rutas relativas a la raiz del proyecto tal como aparecen en el snapshot (por ejemplo src/example.mjs). Nunca rutas absolutas.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "CRITICAL",
+              "HIGH",
+              "MEDIUM",
+              "LOW",
+              "INFO"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "impact": {
+            "type": "string"
+          },
+          "recommendation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "category",
+          "file",
+          "line",
+          "description",
+          "evidence",
+          "impact",
+          "recommendation"
+        ]
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "recommendations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "review_status",
+    "summary",
+    "files_reviewed",
+    "findings",
+    "limitations",
+    "recommendations"
+  ]
+}

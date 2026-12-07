@@ -1,0 +1,89 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Qué es este repositorio
+
+Un **plugin de Claude Code** (`.claude-plugin/plugin.json`, nombre `software-factory`) que orquesta un flujo multiagente de desarrollo sobre *otro* proyecto Git. Este repo no es el proyecto objetivo: los scripts operan sobre el repositorio desde el que se invoca Claude (`git rev-parse --show-toplevel` del cwd), y escriben el estado en `.factory/tasks/<task_id>/` de ese proyecto.
+
+Todo el código, los mensajes de error, los agentes y las skills están en español (sin tildes en los scripts). Mantener ese idioma y estilo.
+
+## Comandos
+
+No hay `package.json`, build ni linter. Los scripts son ESM puros (`.mjs`) que usan solo módulos `node:` integrados.
+
+```bash
+# Suite completa (crea repos git temporales y ejecuta los scripts reales)
+node --test "tests/**/*.test.mjs"
+
+# Un archivo o un test puntual
+node --test tests/security.test.mjs
+node --test --test-name-pattern="remediation" "tests/**/*.test.mjs"
+
+# Comprobar sintaxis de un script
+node --check scripts/<script>.mjs
+
+# Cargar el plugin desde un proyecto de prueba (repo git limpio, en main)
+claude --plugin-dir /ruta/software-factory
+# Dentro de Claude: /software-factory:desarrollo "<objetivo>"   o   /software-factory:status
+```
+
+`node --test tests/` no funciona en Node 24 (interpreta el directorio como módulo): usar el glob entre comillas.
+
+Los tests (`tests/helpers/factory.mjs`) recorren el flujo real con informes JSON de ejemplo en lugar de agentes, y con un ejecutable `codex` falso en `PATH` para REVIEWER. Cualquier cambio en un controlador, una política o un contrato de informe debe ir acompañado de su test.
+
+El proyecto objetivo tiene que ignorar `.factory/` en Git (`.gitignore` o `.git/info/exclude`): si no, los archivos de estado aparecen en `git status` y rompen los snapshots y la validación de CODE.
+
+Requisitos externos: Node.js, Git, Codex CLI (`codex`, usado por REVIEWER) y `codex-plugin-cc`.
+
+## Arquitectura
+
+### Flujo de etapas
+
+`skills/desarrollo/SKILL.md` es el orquestador: le indica a Claude ejecutar las etapas en orden estricto
+`INPUT → ARCHITECT → BUILDER → CODE → SECURITY → (autocorrección) → UI/UX → QA → REVIEWER → [RISK_ASSESSOR → MAIN]`.
+RISK_ASSESSOR y MAIN aún no están implementados; el flujo se detiene tras REVIEWER. `docs/software_factory_flow.jpg` muestra el diagrama.
+
+Reparto de responsabilidades (principio central del diseño):
+
+- **Scripts deterministas (`scripts/*.mjs`)**: dueños del estado, transiciones, ramas, snapshots, validación de informes y ejecución de pruebas/Codex. Imprimen JSON en stdout (éxito) o stderr (`{success:false,error}`) y ponen `exitCode=1` al fallar. Un exit code ≠ 0 puede ser un BLOCK válido, no solo un error.
+- **Subagentes (`agents/*.md`)**: `architect`, `code`, `security`, `ui-ux`, `qa`. Se invocan como `software-factory:<nombre>`. Solo `code` escribe (y solo bajo `src/` y `tests/`); el resto son auditores de solo lectura. Devuelven Markdown (architect → `plan.md`) o JSON (`<etapa>-report.json`) que el orquestador persiste tal cual con Write.
+- **Orquestador (la skill)**: nunca implementa, audita ni corrige por sí mismo; solo invoca scripts y agentes y transporta sus resultados.
+- **REVIEWER** no es un subagente Claude: `scripts/reviewer.mjs` ejecuta `codex exec` en sandbox `read-only` vía `scripts/lib/codex-runner.mjs`, con `prompts/reviewer.md` y salida validada contra `schemas/reviewer-output.json` (`scripts/lib/reviewer-validator.mjs`).
+
+### Máquina de estados (`scripts/update-task.mjs`)
+
+`task.json` tiene `stage` + `status` (`running | pending | blocked | failed`). El mapa `transitions` define las únicas transiciones válidas; `pending` significa "etapa terminada, lista para la siguiente". La única transición hacia atrás es `SECURITY:blocked → CODE:running`, y solo la autoriza `remediation.mjs`.
+
+Además de la transición, `update-task.mjs` hace verificaciones cruzadas por etapa: secciones obligatorias de `plan.md` (incluida la línea exacta `UI_UX_REQUIRED: true|false` en "Especialistas necesarios" y `READY|BLOCKED` bajo "Estado"), existencia y coherencia de los informes normalizados, igualdad de `attempt` entre informes y de la huella del working tree. Al agregar una etapa nueva hay que tocar en conjunto: `transitions`, los checks de `update-task.mjs`, un script controlador, su política, el agente (si lo hay) y la sección correspondiente de la skill.
+
+### Patrón de controlador por etapa
+
+`security.mjs`, `ui-ux.mjs` y `qa.mjs` usan `start <task_id>` / `finalize <task_id>`; `reviewer.mjs`, `finalize-code.mjs`, `prepare-builder.mjs` y `remediation.mjs` reciben solo `<task_id>`.
+
+- `start`: transiciona a `running`, toma un snapshot y escribe `<etapa>-snapshot.json` (UI/UX puede devolver `SKIPPED` según `policies/ui-ux.json`; QA ejecuta pruebas primero y devuelve `REVIEW_REQUIRED`/`BLOCK`).
+- El agente devuelve `<etapa>-report.json` (informe crudo).
+- `finalize`: valida el informe contra la política, vuelve a tomar el snapshot, comprueba integridad y escribe el informe normalizado `<etapa>.json` (`code.json`, `security.json`, `ui-ux.json`, `qa.json`, `reviewer.json`), con decisión `PASS | BLOCK | ERROR`.
+
+### Integridad (`scripts/lib/integrity.mjs`)
+
+`createSnapshot()` toma un fingerprint SHA-256 del working tree (rama, HEAD, `main`, y hash/modo/tamaño de cada archivo modificado o sin seguimiento). Rechaza archivos eliminados, cambios en el índice (staged), symlinks y rutas fuera del repo. Cada etapa posterior a CODE exige que el fingerprint actual coincida con el registrado por todas las etapas anteriores: cualquier modificación de archivos después de CODE invalida la cadena.
+
+### Otras piezas
+
+- `lib/common.mjs`: utilidades compartidas por todos los controladores (`assert`, `readJson`/`writeJson` exclusivo por defecto, `updateTask`, `markFailed`, `recordBuildResult` para `build.json`, `printResult`/`printFailure`, rutas del plugin y de la tarea). Usarlas en lugar de redefinirlas.
+
+- `init-task.mjs`: exige rama `main` y working tree limpio; genera `task_id` con formato `SF-YYYYMMDD-<12 hex>` (validado por regex en los demás scripts).
+- `prepare-builder.mjs`: crea la rama `factory/<task_id>` y `build.json`. Es el único lugar que crea ramas; ningún script hace commit ni merge.
+- `remediation.mjs`: bucle de autocorrección acotado por `policies/remediation.json` (`max_retries`, severidades reintentables vs. de revisión humana). Archiva los informes de cada intento en `attempts/`, escribe `fix-plan.json` y `remediation.json`, e incrementa `task.attempt`.
+- `validate-code.mjs` / `finalize-code.mjs`: aplican `policies/code.json` (prefijos permitidos, sin borrados/symlinks/ejecutables, límites de cantidad y tamaño).
+- `lib/qa-runner.mjs`: ejecuta `node --check` y `node --test --test-reporter=tap` con entorno mínimo y sin shell; el perfil `node-native` es el único implementado.
+- `policies/*.json`: configuración vinculante de cada etapa (`schema_version: 1`). Los scripts las resuelven relativas a su propia ubicación (`import.meta.url` → raíz del plugin), no al proyecto objetivo; las skills prohíben modificarlas durante una tarea.
+
+## Convenciones al modificar el plugin
+
+- Ejecutar procesos siempre con `execFileSync`/`spawnSync` y arrays de argumentos, `shell: false`; nunca interpolar en una shell.
+- Escribir archivos de estado nuevos con `flag: "wx"` cuando no deban sobrescribirse.
+- Las instrucciones de la skill y de los agentes son contratos estrictos (rutas de archivos, nombres de informes, decisiones): si se cambia un nombre de archivo o un campo en un script, actualizar también `skills/desarrollo/SKILL.md` y el agente afectado.
+- `hooks/` existe pero está vacío.
+- `docs/plan-mejoras.md` tiene el plan de mejoras en curso (fases F0–F5) y sus decisiones pendientes.

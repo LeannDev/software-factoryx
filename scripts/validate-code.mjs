@@ -1,55 +1,36 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { createSnapshot } from "./lib/integrity.mjs";
-
-function git(args) {
-  return execFileSync("git", args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"]
-  });
-}
+import {
+  createSnapshot,
+  git,
+  sha256
+} from "./lib/integrity.mjs";
+import {
+  assertTaskId,
+  errorMessage,
+  policyFile,
+  printFailure,
+  printResult,
+  projectRoot,
+  readJson,
+  taskDirectory,
+  writeJson
+} from "./lib/common.mjs";
 
 try {
   const taskId = process.argv[2];
 
-  if (!taskId || !/^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId)) {
-    throw new Error("Identificador de tarea invalido.");
-  }
+  assertTaskId(taskId);
 
-  const pluginRoot = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    ".."
-  );
+  const policy = readJson(policyFile("code.json"));
 
-  const policy = JSON.parse(
-    fs.readFileSync(
-      path.join(pluginRoot, "policies", "code.json"),
-      "utf8"
-    )
-  );
+  const root = projectRoot();
 
-  const projectRoot = git([
-    "rev-parse",
-    "--show-toplevel"
-  ]).trim();
+  process.chdir(root);
 
-  process.chdir(projectRoot);
+  const taskDir = taskDirectory(root, taskId);
 
-  const taskDir = path.join(
-    projectRoot,
-    ".factory",
-    "tasks",
-    taskId
-  );
-
-  const task = JSON.parse(
-    fs.readFileSync(
-      path.join(taskDir, "task.json"),
-      "utf8"
-    )
-  );
+  const task = readJson(path.join(taskDir, "task.json"));
 
   if (
     task.task_id !== taskId ||
@@ -63,13 +44,9 @@ try {
   const violations = [];
   const changedFiles = [];
 
-  const branch = git([
-    "branch",
-    "--show-current"
-  ]).trim();
-
-  const head = git(["rev-parse", "HEAD"]).trim();
-  const main = git(["rev-parse", "main"]).trim();
+  const branch = git(["branch", "--show-current"]);
+  const head = git(["rev-parse", "HEAD"]);
+  const main = git(["rev-parse", "main"]);
 
   if (branch !== `factory/${taskId}` ||
     branch !== task.branch) {
@@ -125,7 +102,7 @@ try {
       );
     }
 
-    const absolutePath = path.join(projectRoot, file);
+    const absolutePath = path.join(root, file);
 
     if (status.includes("D")) {
       continue;
@@ -153,7 +130,7 @@ try {
 
     if (
       !realPath.startsWith(
-        fs.realpathSync(projectRoot) + path.sep
+        fs.realpathSync(root) + path.sep
       )
     ) {
       violations.push(
@@ -195,34 +172,15 @@ try {
   }
 
   const snapshot = violations.length === 0
-    ? createSnapshot(projectRoot)
+    ? createSnapshot(root)
     : null;
 
   if ((task.attempt ?? 0) > 0) {
-    const fixPlan = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "fix-plan.json"),
-        "utf8"
-      )
-    );
-
-    const remediation = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "remediation.json"),
-        "utf8"
-      )
-    );
+    const fixPlan = readJson(path.join(taskDir, "fix-plan.json"));
+    const remediation = readJson(path.join(taskDir, "remediation.json"));
 
     const remediationPolicyRaw = fs.readFileSync(
-      path.join(
-        pluginRoot,
-        "policies",
-        "remediation.json"
-      )
-    );
-
-    const { sha256 } = await import(
-      "./lib/integrity.mjs"
+      policyFile("remediation.json")
     );
 
     if (
@@ -288,22 +246,21 @@ try {
     violations
   };
 
-  fs.writeFileSync(
+  writeJson(
     path.join(taskDir, "code-validation.json"),
-    JSON.stringify(result, null, 2) + "\n"
+    result,
+    { exclusive: false }
   );
 
-  console.log(JSON.stringify(result, null, 2));
+  printResult(result);
 
   if (!result.passed) {
     process.exitCode = 1;
   }
 
 } catch (error) {
-  console.error(JSON.stringify({
+  printFailure({
     passed: false,
-    error: error.message
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error)
+  });
 }

@@ -1,0 +1,175 @@
+# Plan de mejoras de Software Factory
+
+Objetivo: que el flujo avance sin detenciones evitables y que la factory
+pueda usarse en proyectos de distintos lenguajes.
+
+Origen: pruebas del flujo completo hasta REVIEWER, en las que se detectaron:
+
+- Rutas absolutas en `files_reviewed` que bloqueaban SECURITY, UI/UX, QA y
+  REVIEWER (corregido antes de este plan).
+- ARCHITECT bloqueado porque el validador exigía encabezados sin tilde.
+- QA bloqueado por un defecto corregible (contraste del foco) sin circuito de
+  autocorrección, y por criterios de frontend imposibles de verificar sin
+  navegador.
+
+| Fase | Contenido | Tamaño | Qué destraba |
+|---|---|---|---|
+| F0 | Tests propios y lib compartida | M | Verificar cada cambio sin correr agentes |
+| F1 | Encabezados del plan y umbral de QA | S | La detención en ARCHITECT |
+| F2 | Criterios `[auto]`/`[manual]` | M | Criterios imposibles de verificar en QA |
+| F3 | Autocorrección en UI/UX y QA | L | Defectos corregibles que detienen el flujo |
+| F4 | Perfiles por stack | L | Proyectos Python, Django y Flask |
+| F5 | Perfil de navegador (Playwright y axe-core) | L | Verificación real de frontend y accesibilidad |
+
+Cada fase se cierra con un commit, la suite de tests en verde y una corrida
+real del flujo como hito. F3, F4 y F5 cambian la máquina de estados o los
+contratos, así que requieren un diseño detallado aprobado antes de implementar.
+
+## F0: Base (tests propios y lib compartida)
+
+Estado: completada. 77 tests en `tests/`, lib en `scripts/lib/common.mjs`.
+
+Objetivo: detectar en segundos los bugs de contratos, sin correr agentes reales.
+
+1. Tests de caracterización con `node:test`, escritos antes de refactorizar:
+   - Un helper crea un repo git temporal (`git init`, commit inicial en
+     `main`) y ejecuta los scripts con `execFileSync`.
+   - Informes JSON de ejemplo para cada etapa, en versión PASS, BLOCK e
+     inválida.
+   - Cubren: transiciones de `update-task.mjs`, `createSnapshot`,
+     `normalizeReviewedFiles`, el `start`/`finalize` de cada controlador y
+     `evaluateReview`.
+2. Lib compartida `scripts/lib/common.mjs`: `assert`, `readJson`, `writeJson`,
+   `updateTask(stage, status)`, la validación de `task_id`, las rutas de la
+   tarea y el manejo de errores con transición a `failed`. Es una
+   refactorización sin cambio de comportamiento: los tests del paso 1 tienen
+   que seguir en verde.
+3. `// @ts-check` con tipos JSDoc en `scripts/lib/`, sin compilación.
+4. Documentar `node --test tests/` en `CLAUDE.md`.
+
+Cierre: la suite cubre todos los controladores y la refactorización no cambia
+ningún resultado.
+
+## F1: Arreglos rápidos
+
+1. Encabezados del plan:
+   - `scripts/lib/plan.mjs` con `normalizeHeading` (sin tildes, minúsculas,
+     espacios colapsados) y `parseSections(plan)`. Lo usan `update-task.mjs`
+     y `readArchitectFlag` de `ui-ux.mjs`.
+   - En `agents/architect.md`: copiar los encabezados literalmente, sin tildes
+     ni cambios.
+2. `blocking_severities` en `policies/qa.json` (`CRITICAL`, `HIGH`, `MEDIUM`,
+   para no cambiar el comportamiento). `qa.mjs` la lee de la política en vez
+   de tenerla escrita en el código.
+3. Tests: un plan con tildes y mayúsculas pasa la validación, y QA respeta el
+   umbral de la política.
+
+## F2: Criterios `[auto]`/`[manual]`
+
+1. Architect: cada criterio tiene el formato `- [auto] CA1: ...` o
+   `- [manual] CA2: ...`, con identificadores únicos. `[auto]` significa que se
+   puede verificar con el runner del perfil. `[manual]` significa que requiere
+   navegador o juicio humano. Se le pide separar la lógica (funciones puras
+   testeables) del cableado del DOM, para maximizar los `[auto]`.
+2. `parseAcceptanceCriteria` en `plan.mjs`. Al pasar a `ARCHITECT/pending` se
+   exige que todos los criterios tengan etiqueta, que los IDs sean únicos y que
+   haya al menos uno `[auto]`.
+3. QA: cada criterio del informe lleva su `id` y el informe tiene que cubrir
+   todos los IDs del plan.
+   - Bloquean: un `[auto]` en `NOT_MET` o `NOT_VERIFIED`, un `[manual]` en
+     `NOT_MET` y cualquier criterio faltante.
+   - Un `[manual]` en `NOT_VERIFIED` no bloquea: va a
+     `pending_manual_verification` para RISK_ASSESSOR o la aprobación humana.
+4. Actualizar la sección QA y el "Resultado final" de la skill.
+
+## F3: Autocorrección generalizada
+
+1. Transiciones nuevas `UI_UX:blocked → CODE:running` y
+   `QA:blocked → CODE:running`, autorizadas solo por `remediation.mjs`.
+2. Adaptadores por etapa que definen qué informes se archivan y qué es
+   reintentable:
+   - SECURITY: como hoy. Un hallazgo `CRITICAL` va a revisión humana.
+   - UI/UX: los hallazgos con severidad bloqueante.
+   - QA: los criterios `[auto]` en `NOT_MET` y los hallazgos bloqueantes.
+   - Nunca reintentable: fallos de integridad, archivos faltantes, una
+     evaluación `INCOMPLETE` o un `[manual]` sin verificar.
+3. Presupuesto de reintentos compartido por tarea. El `history` registra la
+   etapa que originó cada reintento. `attempts/<n>/` archiva todos los
+   informes del intento.
+4. `fix-plan.json` incluye la etapa de origen, los hallazgos y los criterios.
+5. Reauditoría completa SECURITY → UI/UX → QA después de cada corrección.
+   Ajustar los chequeos de `attempt` en `update-task.mjs`.
+6. `policies/remediation.json` con configuración por etapa. Generalizar la
+   sección "Autocorrección" de la skill.
+7. Tests: ciclos SECURITY → CODE, QA → CODE → SECURITY → … → QA, agotamiento
+   del presupuesto y casos no reintentables.
+
+## F4: Perfiles por stack
+
+1. Perfiles declarados en `policies/profiles/<nombre>.json`: primero `node`
+   (migra el comportamiento actual) y después `python-pytest` (Django y
+   Flask). Cada perfil declara:
+   - reglas de detección (`package.json`, `pyproject.toml`, `manage.py`),
+   - prefijos permitidos y rutas prohibidas (reemplazan `allowed_prefixes` de
+     `code.json`),
+   - rutas sensibles (por ejemplo `migrations/`), que se permiten pero quedan
+     marcadas para REVIEWER y RISK_ASSESSOR,
+   - el chequeo de sintaxis (comando en array y extensiones),
+   - el comando de tests y el formato del resultado: TAP para Node y JUnit XML
+     (`--junitxml`, incluido en pytest) para Python,
+   - el intérprete (por ejemplo `.venv/bin/python`) y las variables de entorno
+     permitidas.
+2. Detección determinista en BUILDER: `prepare-builder.mjs` registra el perfil
+   y su sha256 en `build.json`. Si hay ambigüedad o no se detecta, la tarea se
+   bloquea salvo que haya un override en el proyecto objetivo.
+3. `qa-runner.mjs` pasa a ser un ejecutor genérico de los comandos del perfil,
+   sin shell, con un parser mínimo de JUnit XML sin dependencias.
+4. La factory nunca instala dependencias: verifica que existan y, si faltan,
+   bloquea con un mensaje claro.
+5. Tests con un repo Node y un repo Python de ejemplo. Los de Python se
+   saltean si la máquina no tiene `pytest`.
+
+## F5: Perfil de navegador
+
+1. Requisito: el proyecto objetivo trae preinstalados las dependencias y los
+   navegadores (`@playwright/test` y `@axe-core/playwright` en Node;
+   `pytest-playwright` y una integración de axe en Python). El controlador
+   verifica que estén, pero nunca los instala.
+2. CODE escribe tests end-to-end en `tests/e2e/` según el plan, con viewports
+   fijos (320, 768 y 1280) y chequeos de axe por página. En Django se usan con
+   `live_server` de `pytest-django` y `DJANGO_ALLOW_ASYNC_UNSAFE=true`.
+3. El controlador los ejecuta con el comando `browser` del perfil. Los
+   artefactos (resultados de axe y capturas) van a un directorio fuera del
+   repo, para no alterar el fingerprint.
+4. Consumo:
+   - UI/UX recibe las violaciones de axe y un máximo de 3 capturas, limitado
+     por política. Las violaciones `serious` y `critical` de axe bloquean en
+     UI/UX.
+   - QA recibe los resultados end-to-end. Los criterios de frontend pasan a ser
+     `[auto]`.
+5. `browser` se habilita por perfil en `policies/qa.json` y
+   `policies/ui-ux.json`.
+6. La extensión Claude in Chrome queda fuera del pipeline: no es determinista,
+   consume muchos tokens por corrida y opera sobre el navegador real del
+   usuario. Sirve para verificar a mano los criterios `[manual]`.
+
+## Decisiones pendientes
+
+1. Presupuesto de autocorrección (F3). Recomendación: un total compartido de 3
+   reintentos por tarea.
+2. REVIEWER dentro de la autocorrección (F3). Recomendación: no incluirlo, para
+   preservar la independencia de la revisión.
+3. Override del perfil (F4). Recomendación: un archivo versionado en la raíz
+   del proyecto objetivo (por ejemplo `factory.config.json`), separado de
+   `.factory/`.
+4. Dependencias de navegador (F5): confirmar que los proyectos objetivo pueden
+   traer Playwright como dependencia de desarrollo, incluidos los binarios del
+   navegador.
+
+## Fuera de alcance por ahora
+
+- Reescribir la factory en otro lenguaje: Node está garantizado donde corre
+  Claude Code, no choca con los entornos de los proyectos objetivo y permite
+  iterar sin compilar. Reconsiderar Go solo si la factory pasa a distribuirse
+  fuera de Claude Code.
+- RISK_ASSESSOR y MAIN.

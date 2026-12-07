@@ -1,8 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { createSnapshot } from "./lib/integrity.mjs";
+import { createSnapshot, git } from "./lib/integrity.mjs";
+import {
+  assertTaskId,
+  errorMessage,
+  printFailure,
+  printResult,
+  projectRoot as findProjectRoot,
+  readJson,
+  taskDirectory
+} from "./lib/common.mjs";
 
 const transitions = {
   "INPUT:pending": [
@@ -54,6 +62,14 @@ const transitions = {
     "QA:pending",
     "QA:blocked",
     "QA:failed"
+  ],
+  "QA:pending": [
+    "REVIEWER:running"
+  ],
+  "REVIEWER:running": [
+    "REVIEWER:pending",
+    "REVIEWER:blocked",
+    "REVIEWER:failed"
   ]
 };
 
@@ -66,28 +82,15 @@ try {
     );
   }
 
-  if (!/^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId)) {
-    throw new Error("Identificador de tarea invalido.");
-  }
+  assertTaskId(taskId);
 
-  const projectRoot = execFileSync(
-    "git",
-    ["rev-parse", "--show-toplevel"],
-    { encoding: "utf8" }
-  ).trim();
+  const projectRoot = findProjectRoot();
 
-  const taskDir = path.join(
-    projectRoot,
-    ".factory",
-    "tasks",
-    taskId
-  );
+  const taskDir = taskDirectory(projectRoot, taskId);
 
   const taskFile = path.join(taskDir, "task.json");
 
-  const task = JSON.parse(
-    fs.readFileSync(taskFile, "utf8")
-  );
+  const task = readJson(taskFile);
 
   if (
     task.schema_version !== 1 ||
@@ -207,27 +210,13 @@ try {
     const expectedBranch = `factory/${taskId}`;
     const buildFile = path.join(taskDir, "build.json");
 
-    const build = JSON.parse(
-      fs.readFileSync(buildFile, "utf8")
-    );
+    const build = readJson(buildFile);
 
-    const currentBranch = execFileSync(
-      "git",
-      ["branch", "--show-current"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentBranch = git(["branch", "--show-current"], projectRoot);
 
-    const currentCommit = execFileSync(
-      "git",
-      ["rev-parse", "HEAD"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentCommit = git(["rev-parse", "HEAD"], projectRoot);
 
-    const changes = execFileSync(
-      "git",
-      ["status", "--porcelain"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const changes = git(["status", "--porcelain"], projectRoot);
 
     if (
       build.task_id !== taskId ||
@@ -252,30 +241,13 @@ try {
   ) {
     const expectedBranch = `factory/${taskId}`;
 
-    const build = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "build.json"),
-        "utf8"
-      )
-    );
+    const build = readJson(path.join(taskDir, "build.json"));
 
-    const currentBranch = execFileSync(
-      "git",
-      ["branch", "--show-current"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentBranch = git(["branch", "--show-current"], projectRoot);
 
-    const currentCommit = execFileSync(
-      "git",
-      ["rev-parse", "HEAD"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentCommit = git(["rev-parse", "HEAD"], projectRoot);
 
-    const mainCommit = execFileSync(
-      "git",
-      ["rev-parse", "main"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const mainCommit = git(["rev-parse", "main"], projectRoot);
 
     if (
       task.branch !== expectedBranch ||
@@ -297,19 +269,9 @@ try {
         task.stage === "SECURITY" &&
         task.status === "blocked"
       ) {
-        const remediation = JSON.parse(
-          fs.readFileSync(
-            path.join(taskDir, "remediation.json"),
-            "utf8"
-          )
-        );
+        const remediation = readJson(path.join(taskDir, "remediation.json"));
 
-        const fixPlan = JSON.parse(
-          fs.readFileSync(
-            path.join(taskDir, "fix-plan.json"),
-            "utf8"
-          )
-        );
+        const fixPlan = readJson(path.join(taskDir, "fix-plan.json"));
 
         if (
           remediation.task_id !== taskId ||
@@ -331,15 +293,12 @@ try {
           remediation.retries_used - 1
         ).padStart(3, "0");
 
-        const previousSecurity = JSON.parse(
-          fs.readFileSync(
-            path.join(
-              taskDir,
-              "attempts",
-              previousAttempt,
-              "security.json"
-            ),
-            "utf8"
+        const previousSecurity = readJson(
+          path.join(
+            taskDir,
+            "attempts",
+            previousAttempt,
+            "security.json"
           )
         );
 
@@ -358,11 +317,7 @@ try {
         task.attempt = remediation.retries_used;
 
       } else {
-        const changes = execFileSync(
-          "git",
-          ["status", "--porcelain"],
-          { encoding: "utf8", cwd: projectRoot }
-        ).trim();
+        const changes = git(["status", "--porcelain"], projectRoot);
 
         if (changes) {
           throw new Error(
@@ -375,12 +330,7 @@ try {
     }
 
     if (newStatus === "pending") {
-      const report = JSON.parse(
-        fs.readFileSync(
-          path.join(taskDir, "code.json"),
-          "utf8"
-        )
-      );
+      const report = readJson(path.join(taskDir, "code.json"));
 
       if (
         report.task_id !== taskId ||
@@ -398,30 +348,13 @@ try {
     newStage === "SECURITY" &&
     ["running", "pending"].includes(newStatus)
   ) {
-    const code = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "code.json"),
-        "utf8"
-      )
-    );
+    const code = readJson(path.join(taskDir, "code.json"));
 
-    const currentBranch = execFileSync(
-      "git",
-      ["branch", "--show-current"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentBranch = git(["branch", "--show-current"], projectRoot);
 
-    const head = execFileSync(
-      "git",
-      ["rev-parse", "HEAD"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const head = git(["rev-parse", "HEAD"], projectRoot);
 
-    const main = execFileSync(
-      "git",
-      ["rev-parse", "main"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const main = git(["rev-parse", "main"], projectRoot);
 
     if (
       code.task_id !== taskId ||
@@ -439,12 +372,7 @@ try {
     }
 
     if (newStatus === "pending") {
-      const security = JSON.parse(
-        fs.readFileSync(
-          path.join(taskDir, "security.json"),
-          "utf8"
-        )
-      );
+      const security = readJson(path.join(taskDir, "security.json"));
 
       if (
         security.task_id !== taskId ||
@@ -463,19 +391,9 @@ try {
     newStage === "UI_UX" &&
     ["running", "pending"].includes(newStatus)
   ) {
-    const security = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "security.json"),
-        "utf8"
-      )
-    );
+    const security = readJson(path.join(taskDir, "security.json"));
 
-    const code = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "code.json"),
-        "utf8"
-      )
-    );
+    const code = readJson(path.join(taskDir, "code.json"));
 
     const current = createSnapshot(projectRoot);
     const attempt = task.attempt ?? 0;
@@ -501,12 +419,7 @@ try {
     }
 
     if (newStatus === "pending") {
-      const ux = JSON.parse(
-        fs.readFileSync(
-          path.join(taskDir, "ui-ux.json"),
-          "utf8"
-        )
-      );
+      const ux = readJson(path.join(taskDir, "ui-ux.json"));
 
       if (
         ux.task_id !== taskId ||
@@ -530,26 +443,11 @@ try {
     newStage === "QA" &&
     ["running", "pending"].includes(newStatus)
   ) {
-    const code = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "code.json"),
-        "utf8"
-      )
-    );
+    const code = readJson(path.join(taskDir, "code.json"));
 
-    const security = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "security.json"),
-        "utf8"
-      )
-    );
+    const security = readJson(path.join(taskDir, "security.json"));
 
-    const ux = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "ui-ux.json"),
-        "utf8"
-      )
-    );
+    const ux = readJson(path.join(taskDir, "ui-ux.json"));
 
     const current = createSnapshot(projectRoot);
     const attempt = task.attempt ?? 0;
@@ -581,12 +479,7 @@ try {
     }
 
     if (newStatus === "pending") {
-      const qa = JSON.parse(
-        fs.readFileSync(
-          path.join(taskDir, "qa.json"),
-          "utf8"
-        )
-      );
+      const qa = readJson(path.join(taskDir, "qa.json"));
 
       if (
         qa.task_id !== taskId ||
@@ -599,6 +492,76 @@ try {
       ) {
         throw new Error(
           "QA no ha superado las validaciones."
+        );
+      }
+    }
+  }
+
+  if (
+    newStage === "REVIEWER" &&
+    ["running", "pending"].includes(newStatus)
+  ) {
+    const readReport = name => readJson(path.join(taskDir, name));
+
+    const code = readReport("code.json");
+    const security = readReport("security.json");
+    const ux = readReport("ui-ux.json");
+    const qa = readReport("qa.json");
+
+    const current = createSnapshot(projectRoot);
+    const attempt = task.attempt ?? 0;
+
+    const reports = [code, security, ux, qa];
+
+    if (
+      reports.some(report =>
+        report.task_id !== taskId ||
+        report.attempt !== attempt ||
+        report.outcome !== "pending"
+      ) ||
+      code.status !== "IMPLEMENTED" ||
+      code.validation?.passed !== true ||
+      security.decision !== "PASS" ||
+      security.integrity?.passed !== true ||
+      !["PASS", "SKIPPED"].includes(ux.decision) ||
+      ux.integrity?.passed !== true ||
+      qa.decision !== "PASS" ||
+      qa.execution_passed !== true ||
+      qa.integrity?.passed !== true ||
+      current.branch !== `factory/${taskId}` ||
+      current.branch !== task.branch ||
+      current.head !== task.base_commit ||
+      current.main !== task.base_commit ||
+      current.fingerprint !==
+      code.validation.fingerprint ||
+      current.fingerprint !==
+      security.integrity.after ||
+      current.fingerprint !==
+      ux.integrity.after ||
+      current.fingerprint !==
+      qa.integrity.after
+    ) {
+      throw new Error(
+        "El entorno de REVIEWER no es valido."
+      );
+    }
+
+    if (newStatus === "pending") {
+      const review = readReport("reviewer.json");
+
+      if (
+        review.task_id !== taskId ||
+        review.attempt !== attempt ||
+        review.provider !== "openai" ||
+        review.decision !== "PASS" ||
+        review.outcome !== "pending" ||
+        review.execution_passed !== true ||
+        review.integrity?.passed !== true ||
+        review.integrity?.after !==
+        current.fingerprint
+      ) {
+        throw new Error(
+          "REVIEWER no ha superado las validaciones."
         );
       }
     }
@@ -619,20 +582,18 @@ try {
 
   fs.renameSync(temporaryFile, taskFile);
 
-  console.log(JSON.stringify({
+  printResult({
     success: true,
     transition: {
       from: current,
       to: next
     },
     task
-  }, null, 2));
+  });
 
 } catch (error) {
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
-    error: error.message
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error)
+  });
 }

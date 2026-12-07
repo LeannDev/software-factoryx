@@ -1,53 +1,30 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import {
-  git,
   sha256,
-  createSnapshot
+  createSnapshot,
+  normalizeReviewedFiles
 } from "./lib/integrity.mjs";
+import {
+  assert,
+  assertTaskId,
+  errorMessage,
+  markFailed,
+  policyFile,
+  printFailure,
+  printResult,
+  projectRoot,
+  readJson,
+  recordBuildResult,
+  taskDirectory,
+  updateTask as updateTaskState,
+  writeJson
+} from "./lib/common.mjs";
 
-const scriptsDir = path.dirname(
-  fileURLToPath(import.meta.url)
-);
-
-const pluginRoot = path.dirname(scriptsDir);
 const [action, taskId] = process.argv.slice(2);
 
-function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
-
-function readJson(file) {
-  return JSON.parse(
-    fs.readFileSync(file, "utf8")
-  );
-}
-
-function writeJson(file, data) {
-  fs.writeFileSync(
-    file,
-    JSON.stringify(data, null, 2) + "\n",
-    { flag: "wx" }
-  );
-}
-
 function updateTask(status) {
-  return JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        path.join(scriptsDir, "update-task.mjs"),
-        taskId,
-        "UI_UX",
-        status
-      ],
-      { encoding: "utf8" }
-    )
-  );
+  return updateTaskState(taskId, "UI_UX", status);
 }
 
 function readArchitectFlag(plan) {
@@ -91,21 +68,13 @@ try {
     "Utilizar start o finalize."
   );
 
-  assert(
-    /^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId ?? ""),
-    "Identificador de tarea invalido."
-  );
+  assertTaskId(taskId);
 
-  const root = git([
-    "rev-parse",
-    "--show-toplevel"
-  ], process.cwd());
+  const root = projectRoot();
 
   process.chdir(root);
 
-  const taskDir = path.join(
-    root, ".factory", "tasks", taskId
-  );
+  const taskDir = taskDirectory(root, taskId);
 
   const task = readJson(
     path.join(taskDir, "task.json")
@@ -131,9 +100,7 @@ try {
   const planFile = path.join(taskDir, "plan.md");
   const planRaw = fs.readFileSync(planFile);
 
-  const policyRaw = fs.readFileSync(
-    path.join(pluginRoot, "policies", "ui-ux.json")
-  );
+  const policyRaw = fs.readFileSync(policyFile("ui-ux.json"));
 
   const policy = JSON.parse(policyRaw);
 
@@ -206,51 +173,30 @@ try {
   function finish(result) {
     writeJson(resultFile, result);
 
-    const buildFile = path.join(
-      taskDir, "build.json"
-    );
-
-    const build = readJson(buildFile);
-
-    assert(
-      build.task_id === taskId &&
-      Array.isArray(build.specialists) &&
-      Array.isArray(build.results),
-      "Archivo build.json invalido."
-    );
-
-    if (
-      result.required &&
-      !build.specialists.includes("UI_UX")
-    ) {
-      build.specialists.push("UI_UX");
-    }
-
-    build.results.push({
+    recordBuildResult({
+      taskDir,
+      taskId,
       specialist: "UI_UX",
-      attempt,
-      decision: result.decision,
-      executed: result.executed,
-      outcome: result.outcome,
-      report: "ui-ux.json",
-      finished_at: new Date().toISOString()
+      register: result.required,
+      entry: {
+        attempt,
+        decision: result.decision,
+        executed: result.executed,
+        outcome: result.outcome,
+        report: "ui-ux.json"
+      }
     });
-
-    fs.writeFileSync(
-      buildFile,
-      JSON.stringify(build, null, 2) + "\n"
-    );
 
     const updated = updateTask(result.outcome);
 
     started = false;
 
-    console.log(JSON.stringify({
+    printResult({
       success: result.outcome === "pending",
       decision: result.decision,
       task: updated.task,
       result
-    }, null, 2));
+    });
 
     if (result.outcome !== "pending") {
       process.exitCode = 1;
@@ -349,7 +295,7 @@ try {
       });
 
     } else {
-      console.log(JSON.stringify({
+      printResult({
         success: true,
         decision: "REQUIRED",
         task: updated.task,
@@ -359,7 +305,7 @@ try {
           item => item.file
         ),
         reasons
-      }, null, 2));
+      });
     }
 
   } else {
@@ -468,10 +414,15 @@ try {
       counts[finding.severity]++;
     }
 
+    const reviewed = normalizeReviewedFiles(
+      root,
+      report.files_reviewed
+    );
+
     const missingFiles = before.snapshot.files
       .map(item => item.file)
       .filter(file =>
-        !report.files_reviewed.includes(file)
+        !reviewed.files.includes(file)
       );
 
     const blockingFindings = report.findings
@@ -522,6 +473,8 @@ try {
       report,
       counts,
       missing_files: missingFiles,
+      files_reviewed_normalized: reviewed.files,
+      rejected_reviewed_files: reviewed.rejected,
       blocking_findings: blockingFindings,
       integrity: {
         passed: integrityPassed,
@@ -532,22 +485,12 @@ try {
   }
 
 } catch (error) {
-  let stateError = null;
-
-  if (started) {
-    try {
-      updateTask("failed");
-    } catch (updateError) {
-      stateError = updateError.message;
-    }
-  }
-
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
     decision: "ERROR",
-    error: error.message,
-    state_error: stateError
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error),
+    state_error: started
+      ? markFailed(taskId, "UI_UX")
+      : null
+  });
 }

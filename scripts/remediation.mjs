@@ -1,63 +1,36 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import {
-  git,
   sha256,
   createSnapshot
 } from "./lib/integrity.mjs";
-
-const scriptsDir = path.dirname(
-  fileURLToPath(import.meta.url)
-);
-
-const pluginRoot = path.dirname(scriptsDir);
+import {
+  assert,
+  assertTaskId,
+  errorMessage,
+  policyFile,
+  printFailure,
+  printResult,
+  projectRoot,
+  readJson,
+  taskDirectory,
+  updateTask,
+  writeJson
+} from "./lib/common.mjs";
 
 const taskId = process.argv[2];
-
-function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
-
-function readJson(file) {
-  return JSON.parse(
-    fs.readFileSync(file, "utf8")
-  );
-}
-
-function writeJson(file, data, exclusive = false) {
-  fs.writeFileSync(
-    file,
-    JSON.stringify(data, null, 2) + "\n",
-    { flag: exclusive ? "wx" : "w" }
-  );
-}
 
 let archiveDir = null;
 let archiveStarted = false;
 
 try {
-  assert(
-    /^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId ?? ""),
-    "Identificador de tarea invalido."
-  );
+  assertTaskId(taskId);
 
-  const root = git([
-    "rev-parse",
-    "--show-toplevel"
-  ], process.cwd());
+  const root = projectRoot();
 
   process.chdir(root);
 
-  const taskDir = path.join(
-    root,
-    ".factory",
-    "tasks",
-    taskId
-  );
+  const taskDir = taskDirectory(root, taskId);
 
   const task = readJson(
     path.join(taskDir, "task.json")
@@ -84,21 +57,13 @@ try {
   );
 
   const remediationPolicyRaw = fs.readFileSync(
-    path.join(
-      pluginRoot,
-      "policies",
-      "remediation.json"
-    )
+    policyFile("remediation.json")
   );
 
   const policy = JSON.parse(remediationPolicyRaw);
 
   const securityPolicyRaw = fs.readFileSync(
-    path.join(
-      pluginRoot,
-      "policies",
-      "security.json"
-    )
+    policyFile("security.json")
   );
 
   assert(
@@ -254,14 +219,14 @@ try {
   }
 
   if (reasons.length > 0) {
-    console.log(JSON.stringify({
+    printResult({
       success: false,
       decision: "STOP",
       task_id: taskId,
       retries_used: existing.retries_used,
       max_retries: policy.max_retries,
       reasons
-    }, null, 2));
+    });
 
     process.exitCode = 1;
 
@@ -380,27 +345,16 @@ try {
       ]
     };
 
-    writeJson(fixPlanFile, fixPlan, true);
-    writeJson(remediationFile, remediation);
+    writeJson(fixPlanFile, fixPlan);
+    writeJson(remediationFile, remediation, { exclusive: false });
 
-    const updated = JSON.parse(
-      execFileSync(
-        process.execPath,
-        [
-          path.join(scriptsDir, "update-task.mjs"),
-          taskId,
-          "CODE",
-          "running"
-        ],
-        { encoding: "utf8" }
-      )
-    );
+    const updated = updateTask(taskId, "CODE", "running");
 
     remediation.status = "in_progress";
 
-    writeJson(remediationFile, remediation);
+    writeJson(remediationFile, remediation, { exclusive: false });
 
-    console.log(JSON.stringify({
+    printResult({
       success: true,
       decision: "RETRY",
       task: updated.task,
@@ -408,18 +362,16 @@ try {
       max_retries: policy.max_retries,
       archive_dir: archiveDir,
       fix_plan_file: fixPlanFile
-    }, null, 2));
+    });
   }
 
 } catch (error) {
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
     decision: "ERROR",
     task_id: taskId ?? null,
     archive_started: archiveStarted,
     archive_dir: archiveDir,
-    error: error.message
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error)
+  });
 }

@@ -41,6 +41,7 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 - SECURITY
 - UI/UX
 - QA
+- REVIEWER
 
 No ejecutar etapas que aun no esten implementadas.
 
@@ -710,7 +711,8 @@ Si devuelve PASS:
 
 - Verificar QA/pending.
 - Informar resultados.
-- Detener el flujo antes de REVIEWER.
+- Continuar automaticamente a REVIEWER.
+- No solicitar aprobacion humana.
 
 Si devuelve BLOCK:
 
@@ -737,7 +739,78 @@ No instalar dependencias.
 No utilizar navegador.
 No realizar correcciones automaticas.
 No volver a invocar CODE.
-No avanzar a REVIEWER.
+
+## Etapa 8 - REVIEWER
+
+### Condiciones de entrada
+
+Continuar solamente si:
+
+- CODE finalizo correctamente.
+- SECURITY emitio PASS.
+- UI/UX emitio PASS o SKIPPED.
+- QA emitio PASS.
+- La tarea esta en QA/pending.
+- No existen bloqueos pendientes.
+
+### Ejecucion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/reviewer.mjs" "<task_id>"
+
+El controlador ejecutara OpenAI Codex CLI
+y aplicara la politica de revision.
+
+Esperar la finalizacion del controlador.
+
+No invocar un subagente Claude para realizar
+la revision en lugar de Codex.
+
+No ejecutar Codex directamente.
+
+No utilizar /codex:review ni
+/codex:adversarial-review dentro de este flujo.
+
+### Evaluacion
+
+Interpretar el resultado JSON.
+
+Si devuelve PASS:
+
+- Verificar REVIEWER/pending.
+- Informar resultados.
+- Detener el flujo antes de RISK_ASSESSOR.
+
+Si devuelve BLOCK:
+
+- Informar hallazgos bloqueantes.
+- Informar problemas de cobertura o integridad.
+- Detener el flujo.
+
+Si devuelve ERROR:
+
+- Informar el error tecnico.
+- Informar posibles errores de autenticacion,
+  timeout o disponibilidad del proveedor.
+- Detener el flujo.
+
+Si ocurre un error inesperado y la tarea
+permanece en REVIEWER/running, intentar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" REVIEWER failed
+
+No ignorar errores de actualizacion.
+
+### Restricciones
+
+No realizar correcciones automaticas.
+No volver a invocar CODE.
+No modificar resultados de Codex.
+No eliminar hallazgos.
+No modificar politicas.
+No reintentar automaticamente.
+No avanzar a RISK_ASSESSOR.
 
 ## Resultado final
 
@@ -776,11 +849,35 @@ Informar:
 - Hallazgos bloqueantes.
 - Limitaciones de la auditoria.
 - Resultado de integridad.
+- Resultado de QA.
+- Perfil de pruebas utilizado.
+- Validacion sintactica.
+- Archivos de pruebas ejecutados.
+- Cantidad de pruebas exitosas.
+- Cantidad de pruebas fallidas.
+- Pruebas omitidas, canceladas o TODO.
+- Duracion de ejecucion.
+- Criterios de aceptacion evaluados.
+- Criterios no satisfechos.
+- Hallazgos bloqueantes.
+- Resultado de integridad.
+- Pruebas de navegador: no ejecutadas.
+- Resultado de REVIEWER.
+- Proveedor de revision.
+- Runner utilizado.
+- Modelo configurado, si corresponde.
+- Duracion de la revision.
+- Archivos revisados.
+- Hallazgos por severidad.
+- Hallazgos bloqueantes.
+- Resultado de integridad.
+- Limitaciones de la revision.
+- Errores del proveedor, si existen.
 
-No declarar la tarea completada ni aprobada
-para integracion en MAIN.
+No declarar la tarea aprobada para MAIN.
 
-REVIEWER aun esta pendiente.
+RISK_ASSESSOR todavia debe evaluar
+la implementacion.
 
 ## Restricciones
 
@@ -790,7 +887,13 @@ REVIEWER aun esta pendiente.
 - No crear ramas fuera de prepare-builder.mjs.
 - No ejecutar commits.
 - No realizar merges.
-- No invocar Codex.
+- Invocar Codex exclusivamente mediante
+  scripts/reviewer.mjs durante REVIEWER.
+- No sustituir Codex por un agente Claude.
+- No modificar el resultado original de Codex.
+- No solicitar permisos adicionales para Codex.
+- No deshabilitar su sandbox.
+- No realizar reintentos automaticos de REVIEWER.
 - No invocar agentes distintos de Architect,
   CODE, SECURITY, UI/UX Y QA.
 - No modificar codigo despues de SECURITY
@@ -818,8 +921,8 @@ REVIEWER aun esta pendiente.
 - No sobrescribir informes archivados.
 - No continuar ante errores de integridad.
 
-Finalizar despues de QA o detectar
+Finalizar despues de REVIEWER o detectar
 un bloqueo o error.
 
-REVIEWER, RISK_ASSESSOR y MAIN
-todavia no estan implementados.
+RISK_ASSESSOR y MAIN todavia
+no estan implementados.

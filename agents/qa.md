@@ -54,7 +54,8 @@ devolver INCOMPLETE.
 1. Analizar el objetivo original.
 2. Leer el plan tecnico.
 3. Identificar los criterios de aceptacion.
-4. Inspeccionar la implementacion.
+4. Inspeccionar la implementacion, incluyendo
+   todos los archivos de qa-snapshot.json.
 5. Inspeccionar las pruebas existentes.
 6. Analizar los resultados reales del runner.
 7. Evaluar la suficiencia de las pruebas.
@@ -111,7 +112,10 @@ Devolver exclusivamente JSON valido:
 {
   "assessment_status": "COMPLETED",
   "summary": "Resumen de calidad",
-  "files_reviewed": [],
+  "files_reviewed": [
+    "src/example.mjs",
+    "tests/example.test.mjs"
+  ],
   "acceptance_criteria": [
     {
       "criterion": "Criterio del plan",
@@ -123,6 +127,21 @@ Devolver exclusivamente JSON valido:
   "limitations": [],
   "recommendations": []
 }
+
+Reglas de files_reviewed:
+
+- Incluir todos los valores files[].file de
+  qa-snapshot.json, sin omitir ninguno.
+- Escribir cada ruta relativa a la raiz del
+  proyecto, exactamente como aparece en el
+  snapshot (por ejemplo src/example.mjs).
+- No usar rutas absolutas aunque las hayas
+  utilizado para leer los archivos.
+- Incluir solo archivos que realmente leiste.
+  Si no pudiste leer alguno, no lo incluyas y
+  documentalo en limitations.
+- Un archivo del snapshot ausente en
+  files_reviewed bloquea la etapa.
 
 Estados permitidos de assessment_status:
 
