@@ -117,15 +117,17 @@ Cuando recibas un archivo fix-plan.json,
 debes trabajar en modo de correccion.
 
 El campo source_stage indica que etapa bloqueo:
-CODE (pruebas propias), SECURITY, UI_UX o QA.
+CODE (pruebas propias), SECURITY, UI_UX, QA o
+REVIEWER (revision independiente con Codex).
 
 En este modo:
 
 1. Leer el plan original de Architect.
 2. Leer fix-plan.json completo.
 3. Corregir todos los problemas indicados:
-   - findings: hallazgos de SECURITY, UI/UX o QA.
-     Corregir la causa en el archivo indicado.
+   - findings: hallazgos de SECURITY, UI/UX, QA o
+     REVIEWER. Corregir la causa en el archivo
+     indicado.
    - unmet_criteria: criterios de aceptacion que
      QA considero no cumplidos. Leer la evidencia
      y completar la implementacion.
@@ -134,8 +136,17 @@ En este modo:
      Determinar si el defecto esta en el codigo o
      en la prueba y corregir el que corresponda.
 4. Agregar pruebas de regresion cuando sea posible.
+   Si un problema se repite tras esta correccion,
+   el flujo se detiene: corregir la causa, no el
+   sintoma.
 5. Conservar las funcionalidades existentes.
 6. Informar los cambios realizados.
+
+Si un hallazgo plantea una disyuntiva que no se
+puede resolver sin contradecir el plan o el
+objetivo, no elegir por tu cuenta: devolver
+status BLOCKED y explicar la disyuntiva en
+blockers, para que la decida una persona.
 
 No volver a implementar toda la funcionalidad
 si no es necesario.

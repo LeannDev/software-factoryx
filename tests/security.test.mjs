@@ -280,8 +280,11 @@ test("remediation: se detiene al agotar el limite de reintentos", t => {
       `export function sum(a, b) {\n  return a + b + ${attempt} - ${attempt};\n}\n`
     );
     assert.equal(repo.state(), "CODE:pending");
+    // Un problema distinto en cada vuelta: solo actua el presupuesto.
     repo.runSecurity(
-      securityReport(repo.changedFiles(), { findings: [securityFinding()] })
+      securityReport(repo.changedFiles(), {
+        findings: [securityFinding({ category: `CATEGORIA_${attempt}` })]
+      })
     );
     assert.equal(repo.state(), "SECURITY:blocked");
   }
@@ -289,6 +292,6 @@ test("remediation: se detiene al agotar el limite de reintentos", t => {
   const result = repo.run("remediation.mjs", [repo.taskId]);
 
   assert.equal(result.json.decision, "STOP");
-  assert.ok(result.json.reasons.includes("Limite de reintentos alcanzado."));
+  assert.deepEqual(result.json.reasons, ["Limite de reintentos alcanzado."]);
   assert.equal(result.json.retries_used, 3);
 });

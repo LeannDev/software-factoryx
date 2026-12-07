@@ -410,9 +410,8 @@ No sustituir a los agentes especialistas.
 ## Autocorreccion
 
 El circuito de autocorreccion permite devolver el
-trabajo a CODE cuando CODE, SECURITY, UI/UX o QA
-bloquean por un problema corregible. REVIEWER no
-forma parte del circuito.
+trabajo a CODE cuando CODE, SECURITY, UI/UX, QA
+o REVIEWER bloquean por un problema corregible.
 
 El controlador remediation.mjs decide si el
 bloqueo es corregible y administra un presupuesto
@@ -421,8 +420,8 @@ de reintentos compartido por toda la tarea.
 ### Autorizacion
 
 Continuar solamente si la tarea se encuentra en
-CODE/blocked, SECURITY/blocked, UI_UX/blocked
-o QA/blocked.
+CODE/blocked, SECURITY/blocked, UI_UX/blocked,
+QA/blocked o REVIEWER/blocked.
 
 Ejecutar:
 
@@ -435,6 +434,9 @@ Si la decision es STOP:
 - Informar la etapa de origen.
 - Informar los motivos.
 - Informar los intentos utilizados.
+- Si algun motivo es "Problema repetido tras una
+  correccion", informar que la correccion no
+  progreso y que requiere una decision humana.
 - No volver a ejecutar CODE.
 - Detener el flujo.
 
@@ -515,6 +517,11 @@ que etapa origino la correccion:
 2. UI/UX, con una nueva decision del controlador.
 3. QA, con una nueva ejecucion del runner y,
    si corresponde, del agente.
+4. REVIEWER, con una nueva ejecucion de Codex.
+
+No entregar a Codex los hallazgos anteriores
+ni la respuesta de CODE: cada revision es
+independiente.
 
 Auditar toda la implementacion en cada etapa.
 No limitar las auditorias a los problemas
@@ -822,7 +829,7 @@ Si devuelve BLOCK:
 
 - Informar hallazgos bloqueantes.
 - Informar problemas de cobertura o integridad.
-- Detener el flujo.
+- Continuar a Autocorreccion.
 
 Si devuelve ERROR:
 
@@ -840,12 +847,14 @@ No ignorar errores de actualizacion.
 
 ### Restricciones
 
-No realizar correcciones automaticas.
-No volver a invocar CODE.
+No corregir fuera del circuito de Autocorreccion.
+No volver a invocar CODE sin autorizacion
+de remediation.mjs.
 No modificar resultados de Codex.
 No eliminar hallazgos.
 No modificar politicas.
-No reintentar automaticamente.
+No reintentar REVIEWER sin una correccion
+autorizada.
 No avanzar a RISK_ASSESSOR.
 
 ## Resultado final
@@ -935,7 +944,8 @@ la implementacion.
 - No modificar el resultado original de Codex.
 - No solicitar permisos adicionales para Codex.
 - No deshabilitar su sandbox.
-- No realizar reintentos automaticos de REVIEWER.
+- No repetir REVIEWER sobre el mismo codigo:
+  solo despues de una correccion autorizada.
 - No invocar agentes distintos de Architect,
   CODE, SECURITY, UI/UX Y QA.
 - No modificar codigo despues de SECURITY

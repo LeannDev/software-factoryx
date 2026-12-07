@@ -8,6 +8,7 @@
   "require_full_reaudit": true,
   "allow_scope_expansion": false,
   "allow_new_test_files": true,
+  "stop_on_repeated_problem": true,
   "stages": {
     "CODE": {
       "retryable_issues": [
@@ -55,6 +56,15 @@
       "retryable_criteria": [
         "NOT_MET",
         "NOT_VERIFIED"
+      ]
+    },
+    "REVIEWER": {
+      "retryable_severities": [
+        "HIGH",
+        "MEDIUM"
+      ],
+      "human_review_severities": [
+        "CRITICAL"
       ]
     }
   }

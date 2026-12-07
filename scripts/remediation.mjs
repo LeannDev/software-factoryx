@@ -8,13 +8,15 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   sha256,
-  createSnapshot
+  createSnapshot,
+  normalizeReviewedFiles
 } from "./lib/integrity.mjs";
 import {
   REMEDIABLE_STAGES,
   STAGE_FILES,
   STAGE_RESULT,
-  isValidRemediationPolicy
+  isValidRemediationPolicy,
+  problemSignature
 } from "./lib/remediation.mjs";
 import {
   assert,
@@ -51,7 +53,13 @@ function emptyAssessment() {
 }
 
 function assessFindings(result, findings, stagePolicy, context) {
-  for (const finding of findings) {
+  for (const original of findings) {
+    // Algunos auditores (Codex) informan rutas absolutas.
+    const normalized = normalizeReviewedFiles(context.root, [original.file]);
+    const finding = normalized.files.length === 1
+      ? { ...original, file: normalized.files[0] }
+      : original;
+
     if (stagePolicy.human_review_severities.includes(finding.severity)) {
       result.reasons.push(`Requiere revision humana: ${finding.id}`);
     } else if (!stagePolicy.retryable_severities.includes(finding.severity)) {
@@ -245,8 +253,63 @@ const adapters = {
     assessFindings(result, qa.blocking_findings, stagePolicy, context);
 
     return result;
+  },
+
+  REVIEWER(context) {
+    const result = emptyAssessment();
+    const review = context.stageResult;
+
+    assert(review.decision === "BLOCK", "Resultado de REVIEWER invalido.");
+
+    assessIntegrity(result, review, context);
+
+    if (
+      review.report?.review_status !== "COMPLETED" ||
+      !Array.isArray(review.missing_files) ||
+      review.missing_files.length > 0
+    ) {
+      result.reasons.push("Revision incompleta.");
+    }
+
+    const snapshot = readJson(
+      path.join(context.taskDir, "reviewer-snapshot.json")
+    );
+
+    if (
+      snapshot.task_id !== taskId ||
+      snapshot.snapshot?.fingerprint !== context.current.fingerprint
+    ) {
+      result.reasons.push("Error de integridad.");
+    }
+
+    assert(
+      Array.isArray(review.blocking_findings),
+      "Lista de hallazgos invalida."
+    );
+
+    assessFindings(
+      result,
+      review.blocking_findings,
+      context.policy.stages.REVIEWER,
+      context
+    );
+
+    return result;
   }
 };
+
+// Firmas de los problemas que CODE recibiria en esta correccion.
+function signaturesOf(stage, assessment) {
+  return [
+    ...assessment.findings.map(item => problemSignature("finding", stage, item)),
+    ...assessment.unmet_criteria.map(item =>
+      problemSignature("criterion", stage, item)
+    ),
+    ...assessment.test_failures.map(item =>
+      problemSignature("test", stage, item)
+    )
+  ];
+}
 
 // Recorta los extractos de salida para acotar lo que recibe CODE.
 function limitFeedback(failures, maxBytes) {
@@ -382,6 +445,7 @@ try {
   const changedFiles = new Set(current.files.map(item => item.file));
 
   const assessment = adapters[sourceStage]({
+    root,
     taskDir,
     policy,
     code,
@@ -391,6 +455,22 @@ try {
   });
 
   reasons.push(...assessment.reasons);
+
+  // Falta de progreso: un problema que ya motivo una correccion
+  // anterior reaparece. Reintentar no lo va a resolver.
+  const signatures = [...new Set(signaturesOf(sourceStage, assessment))];
+
+  if (policy.stop_on_repeated_problem) {
+    const previous = new Set(
+      existing.history.flatMap(entry => entry.signatures ?? [])
+    );
+
+    for (const signature of signatures) {
+      if (previous.has(signature)) {
+        reasons.push(`Problema repetido tras una correccion: ${signature}`);
+      }
+    }
+  }
 
   const itemCount =
     assessment.findings.length +
@@ -539,7 +619,8 @@ try {
           unmet_criteria: assessment.unmet_criteria.map(
             item => item.criterion
           ),
-          test_failures: assessment.test_failures.map(item => item.kind)
+          test_failures: assessment.test_failures.map(item => item.kind),
+          signatures
         }
       ]
     };

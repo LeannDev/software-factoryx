@@ -1,17 +1,23 @@
 // @ts-check
-// Definiciones compartidas de la autocorreccion (F3).
+// Definiciones compartidas de la autocorreccion (F3, F3.1).
 
 import { ISSUE_KINDS } from "./qa-runner.mjs";
 
-/** Etapas que pueden devolver trabajo a CODE. REVIEWER no. */
-export const REMEDIABLE_STAGES = ["CODE", "SECURITY", "UI_UX", "QA"];
+/** Etapas que pueden devolver trabajo a CODE, en orden de ejecucion. */
+export const REMEDIABLE_STAGES = ["CODE", "SECURITY", "UI_UX", "QA", "REVIEWER"];
 
 /** Informes de cada etapa, en orden de ejecucion. */
 export const STAGE_FILES = {
   CODE: ["code-report.json", "code-validation.json", "code.json"],
   SECURITY: ["security-snapshot.json", "security-report.json", "security.json"],
   UI_UX: ["ui-ux-snapshot.json", "ui-ux-report.json", "ui-ux.json"],
-  QA: ["qa-snapshot.json", "qa-execution.json", "qa-report.json", "qa.json"]
+  QA: ["qa-snapshot.json", "qa-execution.json", "qa-report.json", "qa.json"],
+  REVIEWER: [
+    "reviewer-snapshot.json",
+    "reviewer-execution.json",
+    "reviewer-report.json",
+    "reviewer.json"
+  ]
 };
 
 /** Informe normalizado de cada etapa. */
@@ -19,7 +25,8 @@ export const STAGE_RESULT = {
   CODE: "code.json",
   SECURITY: "security.json",
   UI_UX: "ui-ux.json",
-  QA: "qa.json"
+  QA: "qa.json",
+  REVIEWER: "reviewer.json"
 };
 
 /** Archivos de prueba que CODE puede crear durante una correccion. */
@@ -58,6 +65,7 @@ export function isValidRemediationPolicy(policy) {
     policy.require_full_reaudit === true &&
     policy.allow_scope_expansion === false &&
     typeof policy.allow_new_test_files === "boolean" &&
+    typeof policy.stop_on_repeated_problem === "boolean" &&
     stages && typeof stages === "object" &&
     JSON.stringify(Object.keys(stages).sort()) ===
       JSON.stringify([...REMEDIABLE_STAGES].sort()) &&
@@ -65,11 +73,12 @@ export function isValidRemediationPolicy(policy) {
     isSubset(stages.QA.retryable_issues, ISSUE_KINDS) &&
     !stages.CODE.retryable_issues.includes("timeout") &&
     !stages.QA.retryable_issues.includes("timeout") &&
-    ["SECURITY", "UI_UX", "QA"].every(stage =>
+    ["SECURITY", "UI_UX", "QA", "REVIEWER"].every(stage =>
       isSubset(stages[stage].retryable_severities, SEVERITIES) &&
       isSubset(stages[stage].human_review_severities, SEVERITIES)
     ) &&
     stages.SECURITY.human_review_severities.includes("CRITICAL") &&
+    stages.REVIEWER.human_review_severities.includes("CRITICAL") &&
     isSubset(stages.QA.retryable_criteria, ["NOT_MET", "NOT_VERIFIED"])
   );
 }
@@ -103,4 +112,33 @@ export function isValidBlockedResult(stage, result, taskId, fingerprint) {
     result.integrity?.passed === true &&
     result.integrity.after === fingerprint
   );
+}
+
+/**
+ * Firma estable de un problema, para detectar si reaparece despues de
+ * una correccion. No usa identificadores (QA-001, REV-002) ni lineas,
+ * porque cambian entre ejecuciones.
+ *
+ *   hallazgo: etapa, archivo y categoria.
+ *   criterio: identificador del plan (CA1).
+ *   fallo de prueba: tipo, archivo y nombre de la prueba.
+ *
+ * @param {"finding" | "criterion" | "test"} type
+ * @param {string} stage Etapa de origen.
+ * @param {any} item
+ * @returns {string}
+ */
+export function problemSignature(type, stage, item) {
+  if (type === "finding") {
+    return `finding:${stage}:${item.file}:${item.category ?? ""}`;
+  }
+
+  if (type === "criterion") {
+    return `criterion:${item.id ?? item.criterion}`;
+  }
+
+  const first = String(item.detail ?? "").split(/\r?\n/)[0];
+  const name = first.replace(/^\s*not ok \d+\s*-?\s*/, "").trim();
+
+  return `test:${item.kind}:${item.file ?? ""}:${name}`;
 }

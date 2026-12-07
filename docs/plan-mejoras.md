@@ -18,8 +18,17 @@ Origen: pruebas del flujo completo hasta REVIEWER, en las que se detectaron:
 | F1 | Encabezados del plan y umbral de QA | S | La detención en ARCHITECT |
 | F2 | Criterios `[auto]`/`[manual]` | M | Criterios imposibles de verificar en QA |
 | F3 | Autocorrección en UI/UX y QA | L | Defectos corregibles que detienen el flujo |
+| F3.1 | REVIEWER en la autocorrección | S | Hallazgos de Codex que hoy terminan la tarea |
+| F6 | RISK_ASSESSOR y MAIN | L | Completar la Etapa 1: integración automática o aprobación humana |
 | F4 | Perfiles por stack | L | Proyectos Python, Django y Flask |
 | F5 | Perfil de navegador (Playwright y axe-core) | L | Verificación real de frontend y accesibilidad |
+
+Orden de ejecución: F0, F1, F3, F2, F3.1, F6, F4, F5.
+
+Principio rector (diagrama `docs/software_factory_flow.jpg`): la persona
+interviene solo en ALTO RIESGO, dentro de RISK_ASSESSOR. QA, REVIEWER y
+RISK_ASSESSOR devuelven trabajo a BUILDER. Ningún bloqueo corregible debe
+terminar la tarea: o se corrige, o llega a RISK_ASSESSOR como decisión.
 
 Cada fase se cierra con un commit, la suite de tests en verde y una corrida
 real del flujo como hito. F3, F4 y F5 cambian la máquina de estados o los
@@ -118,6 +127,46 @@ flujo (tests escritos sin ejecutar que fallaban recién en QA). Se adelantó a F
    sección "Autocorrección" de la skill.
 7. Tests: ciclos SECURITY → CODE, QA → CODE → SECURITY → … → QA, agotamiento
    del presupuesto y casos no reintentables.
+
+## F3.1: REVIEWER en la autocorrección
+
+Estado: completada.
+
+Origen: una corrida real terminó en `REVIEWER:blocked` por un hallazgo MEDIUM
+de Codex (REV-001) sobre una disyuntiva del objetivo, sin camino de vuelta.
+
+1. Transición `REVIEWER:blocked → CODE:running`, autorizada solo por
+   `remediation.mjs`, con un adaptador REVIEWER:
+   - Corregibles: hallazgos `HIGH` y `MEDIUM`.
+   - Revisión humana: `CRITICAL` (detiene el flujo hasta que exista F6).
+   - Detienen: revisión incompleta, archivos sin revisar, integridad.
+2. Independencia: Codex no recibe los hallazgos anteriores ni la respuesta de
+   CODE. Cada revisión es una sesión nueva sobre el código y el plan.
+3. Detección de falta de progreso, para todas las etapas: si un problema que
+   ya motivó una corrección anterior reaparece, no se reintenta. Firmas:
+   hallazgo (etapa, archivo, categoría), criterio (id) y fallo de prueba
+   (tipo y nombre de la prueba). Configurable con
+   `stop_on_repeated_problem`.
+4. Las rutas de los hallazgos se normalizan antes de compararlas con los
+   archivos modificados (Codex puede informar rutas absolutas).
+5. Después de cada corrección se repite todo hasta REVIEWER.
+
+## F6: RISK_ASSESSOR y MAIN
+
+Requiere diseño aprobado antes de implementar. Ideas acordadas:
+
+- RISK_ASSESSOR clasifica la tarea en riesgo bajo o alto de forma
+  determinista, a partir de los informes: hallazgos no bloqueantes,
+  verificaciones manuales pendientes, correcciones usadas, archivos sensibles,
+  tamaño del cambio.
+- Todo `STOP` de la autocorrección que no sea un error técnico (integridad,
+  fallo del proveedor) llega a RISK_ASSESSOR como decisión en lugar de
+  terminar la tarea. Lo mismo un `BLOCKED` de CODE ante una disyuntiva que no
+  puede resolver sin contradecir el plan.
+- Riesgo bajo: MAIN integra automáticamente (commit y merge controlados por un
+  script). Riesgo alto: queda esperando aprobación humana, con un resumen de
+  lo que hay que decidir.
+- RISK_ASSESSOR también puede devolver trabajo a BUILDER, según el diagrama.
 
 ## F4: Perfiles por stack
 

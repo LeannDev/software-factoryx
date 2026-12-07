@@ -94,6 +94,9 @@ const transitions = {
     "REVIEWER:pending",
     "REVIEWER:blocked",
     "REVIEWER:failed"
+  ],
+  "REVIEWER:blocked": [
+    "CODE:running"
   ]
 };
 
