@@ -1,25 +1,26 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "required": true,
-  "profile": "node-native",
-  "syntax_extensions": [
-    ".js",
-    ".mjs",
-    ".cjs"
-  ],
-  "require_unit_tests_for_javascript": true,
+  "require_tests_for_source_changes": true,
   "minimum_passed_tests": 1,
   "allow_failed_tests": false,
   "allow_skipped_tests": false,
   "allow_todo_tests": false,
+  "blocking_severities": [
+    "CRITICAL",
+    "HIGH",
+    "MEDIUM"
+  ],
   "allow_code_modifications": false,
   "allow_dependency_installation": false,
   "require_integrity": true,
   "require_agent_review": true,
   "timeout_ms": 60000,
+  "max_timeout_ms": 300000,
   "max_output_bytes": 1048576,
   "browser": {
-    "enabled": false,
-    "provider": null
+    "allowed": true,
+    "timeout_ms": 300000,
+    "max_output_bytes": 4194304
   }
 }

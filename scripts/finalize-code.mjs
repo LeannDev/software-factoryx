@@ -1,40 +1,39 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { createSnapshot } from "./lib/integrity.mjs";
+import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
+import { runBrowser } from "./lib/browser-runner.mjs";
+import { isValidUiUxPolicy } from "./lib/interface.mjs";
+import {
+  SCRIPTS_DIR,
+  assert,
+  assertTaskId,
+  policyFile,
+  errorMessage,
+  printFailure,
+  printResult,
+  projectRoot,
+  readJson,
+  recordBuildResult,
+  taskDirectory,
+  updateTask,
+  writeJson
+} from "./lib/common.mjs";
 
 try {
   const taskId = process.argv[2];
 
-  if (!taskId || !/^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId)) {
-    throw new Error("Identificador de tarea invalido.");
-  }
+  assertTaskId(taskId);
 
-  const scriptsDir = path.dirname(
-    fileURLToPath(import.meta.url)
-  );
+  const root = projectRoot();
 
-  const projectRoot = execFileSync(
-    "git",
-    ["rev-parse", "--show-toplevel"],
-    { encoding: "utf8" }
-  ).trim();
+  process.chdir(root);
 
-  process.chdir(projectRoot);
+  const taskDir = taskDirectory(root, taskId);
 
-  const taskDir = path.join(
-    projectRoot,
-    ".factory",
-    "tasks",
-    taskId
-  );
-
-  const task = JSON.parse(
-    fs.readFileSync(
-      path.join(taskDir, "task.json"),
-      "utf8"
-    )
-  );
+  const task = readJson(path.join(taskDir, "task.json"));
 
   if (
     task.task_id !== taskId ||
@@ -44,27 +43,7 @@ try {
     throw new Error("La tarea no esta en CODE/running.");
   }
 
-  function updateTask(status) {
-    return JSON.parse(
-      execFileSync(
-        process.execPath,
-        [
-          path.join(scriptsDir, "update-task.mjs"),
-          taskId,
-          "CODE",
-          status
-        ],
-        { encoding: "utf8" }
-      )
-    );
-  }
-
-  const report = JSON.parse(
-    fs.readFileSync(
-      path.join(taskDir, "code-report.json"),
-      "utf8"
-    )
-  );
+  const report = readJson(path.join(taskDir, "code-report.json"));
 
   const validStatuses = [
     "IMPLEMENTED",
@@ -112,7 +91,7 @@ try {
   const validationProcess = spawnSync(
     process.execPath,
     [
-      path.join(scriptsDir, "validate-code.mjs"),
+      path.join(SCRIPTS_DIR, "validate-code.mjs"),
       taskId
     ],
     { encoding: "utf8" }
@@ -137,6 +116,87 @@ try {
     validationProcess.status === 0 &&
     validation.passed === true;
 
+  // Ejecutar las pruebas con el mismo runner determinista de QA,
+  // para detectar fallos antes de las auditorias.
+  const qaPolicy = JSON.parse(
+    fs.readFileSync(policyFile("qa.json"), "utf8")
+  );
+
+  assert(isValidQaPolicy(qaPolicy), "Politica QA invalida.");
+
+  const profile = loadTaskProfile(root, task);
+
+  const uiPolicy = readJson(policyFile("ui-ux.json"));
+
+  assert(isValidUiUxPolicy(uiPolicy), "Politica UI/UX invalida.");
+
+  let tests = {
+    executed: false,
+    passed: false,
+    reason: "La implementacion no supero las validaciones previas."
+  };
+
+  if (
+    report.status === "IMPLEMENTED" &&
+    validationPassed &&
+    report.blockers.length === 0
+  ) {
+    const before = createSnapshot(root);
+
+    if (before.fingerprint !== validation.fingerprint) {
+      tests = {
+        executed: false,
+        passed: false,
+        reason: "El contenido cambio despues de la validacion.",
+        integrity: {
+          passed: false,
+          before: validation.fingerprint,
+          after: before.fingerprint
+        }
+      };
+    } else {
+      const execution = runQA(root, before, qaPolicy, profile);
+
+      // Suite de navegador (F5): una vez por intento, solo si las
+      // pruebas unitarias pasaron. UI/UX y QA reutilizan el resultado.
+      const browser = execution.passed
+        ? runBrowser({
+            root,
+            taskDir,
+            attempt: task.attempt ?? 0,
+            snapshot: before,
+            qaPolicy,
+            uiPolicy,
+            profile
+          })
+        : {
+            enabled: profile.browser !== null,
+            executed: false,
+            passed: profile.browser === null,
+            reason: "Las pruebas unitarias no pasaron.",
+            issues: [],
+            violations: []
+          };
+
+      const after = createSnapshot(root);
+      const integrityPassed = after.fingerprint === before.fingerprint;
+
+      tests = {
+        executed: true,
+        ...execution,
+        violations: [...execution.violations, ...browser.violations],
+        issues: [...execution.issues, ...browser.issues],
+        browser,
+        passed: execution.passed && browser.passed && integrityPassed,
+        integrity: {
+          passed: integrityPassed,
+          before: before.fingerprint,
+          after: after.fingerprint
+        }
+      };
+    }
+  }
+
   let finalStatus;
 
   if (report.status === "FAILED") {
@@ -146,6 +206,8 @@ try {
   } else if (!validationPassed) {
     finalStatus = "blocked";
   } else if (report.blockers.length > 0) {
+    finalStatus = "blocked";
+  } else if (!tests.passed) {
     finalStatus = "blocked";
   } else {
     finalStatus = "pending";
@@ -164,55 +226,38 @@ try {
       ...validation,
       passed: validationPassed
     },
+    tests,
     outcome: finalStatus
   };
 
-  fs.writeFileSync(
-    path.join(taskDir, "code.json"),
-    JSON.stringify(result, null, 2) + "\n",
-    { flag: "wx" }
-  );
+  writeJson(path.join(taskDir, "code.json"), result);
 
-  const updated = updateTask(finalStatus);
+  const updated = updateTask(taskId, "CODE", finalStatus);
 
-  const buildFile = path.join(taskDir, "build.json");
-
-  const build = JSON.parse(
-    fs.readFileSync(buildFile, "utf8")
-  );
-
-  if (!build.specialists.includes("CODE")) {
-    build.specialists.push("CODE");
-  }
-
-  build.results.push({
+  recordBuildResult({
+    taskDir,
+    taskId,
     specialist: "CODE",
-    attempt: task.attempt ?? 0,
-    outcome: finalStatus,
-    report: "code.json",
-    finished_at: new Date().toISOString()
+    entry: {
+      attempt: task.attempt ?? 0,
+      outcome: finalStatus,
+      report: "code.json"
+    }
   });
 
-  fs.writeFileSync(
-    buildFile,
-    JSON.stringify(build, null, 2) + "\n"
-  );
-
-  console.log(JSON.stringify({
+  printResult({
     success: finalStatus === "pending",
     task: updated.task,
     result
-  }, null, 2));
+  });
 
   if (finalStatus !== "pending") {
     process.exitCode = 1;
   }
 
 } catch (error) {
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
-    error: error.message
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error)
+  });
 }

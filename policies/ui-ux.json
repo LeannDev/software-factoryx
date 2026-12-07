@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "execution": "conditional",
   "allow_code_modifications": false,
   "block_on_incomplete_audit": true,
@@ -36,5 +36,19 @@
   "blocking_severities": [
     "CRITICAL",
     "HIGH"
-  ]
+  ],
+  "axe_blocking_impacts": [
+    "critical",
+    "serious"
+  ],
+  "viewports": [
+    320,
+    768,
+    1280
+  ],
+  "overflow_viewports": [
+    320
+  ],
+  "max_screenshots": 3,
+  "require_e2e_for_interface_changes": true
 }

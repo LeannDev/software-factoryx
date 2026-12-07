@@ -41,8 +41,9 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 - SECURITY
 - UI/UX
 - QA
-
-No ejecutar etapas que aun no esten implementadas.
+- REVIEWER
+- RISK_ASSESSOR
+- MAIN
 
 ## Etapa 1 - INPUT
 
@@ -58,7 +59,16 @@ No ejecutar etapas que aun no esten implementadas.
 
 5. Interpretar el resultado JSON.
 6. Si falla, informar el error y detener el flujo.
-7. Conservar el task_id y task_file devueltos.
+   init-task.mjs detecta el perfil del stack
+   (policies/profiles/) y verifica el entorno: si el
+   stack es ambiguo o falta un interprete o una
+   dependencia de pruebas, la tarea no se crea y el
+   error indica que instalar o como fijar el perfil
+   con un factory.config.json versionado. No instalar
+   dependencias ni crear factory.config.json por tu
+   cuenta: informarlo al usuario.
+7. Conservar el task_id, task_file y
+   profile_summary_file devueltos.
 8. Continuar automaticamente a ARCHITECT.
 
 ## Etapa 2 - ARCHITECT
@@ -81,6 +91,7 @@ Proporcionarle:
 
 - Identificador de tarea.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Directorio raiz del proyecto.
 - Objetivo de la tarea.
 - Solicitud de devolver el plan tecnico completo
@@ -217,13 +228,17 @@ Proporcionarle:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Rama asignada.
 - Politica de modificacion de archivos.
 
 Informar que solo puede modificar archivos
-dentro de src/ y tests/.
+dentro de las rutas permitidas del perfil
+(profile-summary.md), y que las rutas prohibidas
+tienen prioridad. Nunca archivos de dependencias
+ni factory.config.json.
 
 No puede eliminar archivos, modificar configuraciones
 ni crear archivos ejecutables o enlaces simbolicos.
@@ -251,10 +266,24 @@ Ejecutar:
 
 Interpretar el resultado.
 
+El controlador valida los archivos y ejecuta las
+pruebas con el runner determinista de QA. Si el
+proyecto habilito el navegador (factory.config.json)
+y las pruebas unitarias pasaron, ejecuta tambien la
+suite end-to-end con la medicion de la factory
+(axe-core, desborde y capturas por viewport). El
+resultado queda en code.json, campo tests (la suite
+de navegador en tests.browser).
+
 Si finaliza correctamente, verificar que la tarea
 se encuentre en CODE/pending.
 
-Si devuelve blocked o failed, informar el resultado
+Si devuelve blocked:
+
+- Informar las violaciones o los fallos de pruebas.
+- Continuar a Autocorreccion.
+
+Si devuelve failed, informar el resultado
 y detener el flujo.
 
 Si ocurre un error inesperado y la tarea permanece
@@ -264,9 +293,10 @@ en CODE/running, intentar registrar:
 
 Informar cualquier error de actualizacion.
 
-No corregir automaticamente las infracciones.
+No corregir las infracciones fuera del
+circuito de Autocorreccion.
 No eliminar los cambios.
-No realizar reintentos automaticos.
+No ejecutar las pruebas directamente.
 
 ### Finalizacion
 
@@ -280,7 +310,10 @@ que produzcan modificaciones de codigo.
 No solicitar aprobacion humana para iniciar
 la auditoria.
 
-Si CODE no finalizo correctamente, detener el flujo.
+Si CODE quedo en CODE/blocked, continuar a
+Autocorreccion. En cualquier otro caso en que
+CODE no haya finalizado correctamente, detener
+el flujo.
 
 ## Etapa 5 - SECURITY
 
@@ -315,6 +348,7 @@ Proporcionarle:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Ruta absoluta de code.json.
@@ -393,12 +427,21 @@ el controlador remediation.mjs.
 
 No sustituir a los agentes especialistas.
 
-## Autocorreccion de SECURITY
+## Autocorreccion
+
+El circuito de autocorreccion permite devolver el
+trabajo a CODE cuando CODE, SECURITY, UI/UX, QA
+o REVIEWER bloquean por un problema corregible.
+
+El controlador remediation.mjs decide si el
+bloqueo es corregible y administra un presupuesto
+de reintentos compartido por toda la tarea.
 
 ### Autorizacion
 
-Continuar solamente si la tarea se encuentra
-en SECURITY/blocked.
+Continuar solamente si la tarea se encuentra en
+CODE/blocked, SECURITY/blocked, UI_UX/blocked,
+QA/blocked o REVIEWER/blocked.
 
 Ejecutar:
 
@@ -406,8 +449,23 @@ Ejecutar:
 
 Interpretar el resultado JSON.
 
+Si la decision es ESCALATE:
+
+- El bloqueo no es corregible automaticamente
+  (revision humana, problema repetido, limite de
+  reintentos, disyuntiva de CODE, etc.).
+- Informar la etapa de origen y los motivos.
+- Si algun motivo es "Problema repetido tras una
+  correccion", informar que la correccion no
+  progreso.
+- No volver a ejecutar CODE.
+- Continuar a la Etapa 9 - RISK_ASSESSOR.
+
 Si la decision es STOP:
 
+- El motivo es tecnico (integridad o entorno Git):
+  los informes no coinciden con el codigo.
+- Informar la etapa de origen.
 - Informar los motivos.
 - Informar los intentos utilizados.
 - No volver a ejecutar CODE.
@@ -423,6 +481,7 @@ Si la decision es ERROR:
 Si la decision es RETRY:
 
 - Verificar que la tarea este en CODE/running.
+- Conservar la etapa de origen (source_stage).
 - Conservar el numero de intento.
 - Conservar la ruta de fix-plan.json.
 - Continuar a Correccion.
@@ -439,9 +498,13 @@ Proporcionar:
 - Directorio raiz del proyecto.
 - Rama de trabajo.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Ruta absoluta de fix-plan.json.
+- Etapa de origen del bloqueo.
+- Si la etapa de origen es RISK_ASSESSOR, las
+  indicaciones humanas (human_instructions).
 - Politica de CODE.
 - Numero de intento.
 
@@ -466,39 +529,50 @@ Ejecutar:
 
    node "${CLAUDE_PLUGIN_ROOT}/scripts/finalize-code.mjs" "<task_id>"
 
+Si CODE vuelve a quedar en CODE/blocked,
+volver a Autorizacion.
+
 Si ocurre un error y la tarea permanece
 en CODE/running, intentar registrar:
 
    node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" CODE failed
 
-Si CODE no finaliza correctamente, detener el flujo.
+Si CODE falla, detener el flujo.
 
 ### Nueva auditoria
 
 Si la correccion finalizo correctamente
-y la tarea esta en CODE/pending:
+y la tarea esta en CODE/pending, repetir
+todas las etapas posteriores, sin importar
+que etapa origino la correccion:
 
-- Ejecutar nuevamente la etapa SECURITY completa.
-- Generar un nuevo snapshot.
-- Invocar una nueva ejecucion de SECURITY.
-- Auditar toda la implementacion.
-- No limitar la auditoria a los hallazgos anteriores.
-- Aplicar nuevamente la politica de seguridad.
+1. SECURITY completa, con un nuevo snapshot y
+   una nueva ejecucion del especialista.
+2. UI/UX, con una nueva decision del controlador.
+3. QA, con una nueva ejecucion del runner y,
+   si corresponde, del agente.
+4. REVIEWER, con una nueva ejecucion de Codex.
 
-Si SECURITY vuelve a bloquear:
+No entregar a Codex los hallazgos anteriores
+ni la respuesta de CODE: cada revision es
+independiente.
 
-- Volver a Autocorreccion.
+Auditar toda la implementacion en cada etapa.
+No limitar las auditorias a los problemas
+anteriores.
+
+Si cualquiera de esas etapas vuelve a bloquear:
+
+- Volver a Autorizacion.
 - Consultar siempre el controlador.
 - Nunca aumentar manualmente el limite de intentos.
 
-Si SECURITY devuelve PASS, finalizar el circuito
-de autocorreccion y continuar a UI/UX.
-
-Si el controlador determina STOP o ERROR,
+Si el controlador determina ESCALATE, continuar
+a RISK_ASSESSOR. Si determina STOP o ERROR,
 detener todo el flujo.
 
-No ejecutar UI/UX hasta que SECURITY apruebe
-la implementacion del intento vigente.
+No ejecutar una etapa hasta que la anterior
+apruebe la implementacion del intento vigente.
 
 ## Etapa 6 - UI/UX
 
@@ -553,14 +627,21 @@ Proporcionarle:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de code.json.
 - Ruta absoluta de security.json.
 - Ruta absoluta de ui-ux-snapshot.json.
 - Politica policies/ui-ux.json.
+- Si ui-ux.mjs start devolvio browser.executed true:
+  las rutas absolutas de browser.screenshots y las
+  violaciones de axe no bloqueantes
+  (browser.nonblocking_violations), que tambien estan
+  en ui-ux-snapshot.json.
 
-Solicitar una auditoria estatica independiente
-de la experiencia de usuario.
+Solicitar una auditoria independiente de la
+experiencia de usuario: estatica, o con la
+evidencia de la suite de navegador si existe.
 
 Esperar el resultado del especialista.
 
@@ -596,9 +677,10 @@ Si devuelve PASS:
 
 Si devuelve BLOCK:
 
+- Verificar UI_UX/blocked.
 - Informar los hallazgos bloqueantes.
 - Informar problemas de cobertura o integridad.
-- Detener el flujo.
+- Continuar a Autocorreccion.
 
 Si devuelve ERROR:
 
@@ -615,8 +697,9 @@ Informar cualquier error de actualizacion.
 ### Restricciones
 
 No modificar codigo durante UI/UX.
-No corregir hallazgos automaticamente.
-No volver a invocar CODE.
+No corregir hallazgos fuera del circuito
+de Autocorreccion.
+Volver a CODE solo mediante remediation.mjs.
 No modificar politicas.
 No omitir la auditoria cuando sea requerida.
 
@@ -645,10 +728,11 @@ El controlador es responsable de la ejecucion.
 
 Si devuelve BLOCK:
 
+- Verificar QA/blocked.
 - Informar los errores de sintaxis o pruebas.
 - Informar problemas de integridad.
 - No invocar al agente QA.
-- Detener el flujo.
+- Continuar a Autocorreccion.
 
 Si devuelve ERROR:
 
@@ -672,6 +756,7 @@ Proporcionarle:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de code.json.
 - Ruta absoluta de security.json.
@@ -681,7 +766,8 @@ Proporcionarle:
 - Politica policies/qa.json.
 
 Solicitar una evaluacion independiente
-de calidad y criterios de aceptacion.
+de calidad y de cada criterio de aceptacion
+listado en qa-snapshot.json.
 
 Esperar el resultado.
 
@@ -710,14 +796,16 @@ Si devuelve PASS:
 
 - Verificar QA/pending.
 - Informar resultados.
-- Detener el flujo antes de REVIEWER.
+- Continuar automaticamente a REVIEWER.
+- No solicitar aprobacion humana.
 
 Si devuelve BLOCK:
 
+- Verificar QA/blocked.
 - Informar criterios no satisfechos.
 - Informar hallazgos bloqueantes.
 - Informar limitaciones.
-- Detener el flujo.
+- Continuar a Autocorreccion.
 
 Si devuelve ERROR:
 
@@ -735,9 +823,176 @@ No modificar codigo.
 No ejecutar comandos fuera del controlador.
 No instalar dependencias.
 No utilizar navegador.
-No realizar correcciones automaticas.
-No volver a invocar CODE.
-No avanzar a REVIEWER.
+No corregir fuera del circuito de Autocorreccion.
+Volver a CODE solo mediante remediation.mjs.
+
+## Etapa 8 - REVIEWER
+
+### Condiciones de entrada
+
+Continuar solamente si:
+
+- CODE finalizo correctamente.
+- SECURITY emitio PASS.
+- UI/UX emitio PASS o SKIPPED.
+- QA emitio PASS.
+- La tarea esta en QA/pending.
+- No existen bloqueos pendientes.
+
+### Ejecucion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/reviewer.mjs" "<task_id>"
+
+El controlador ejecutara OpenAI Codex CLI
+y aplicara la politica de revision.
+
+Esperar la finalizacion del controlador.
+
+No invocar un subagente Claude para realizar
+la revision en lugar de Codex.
+
+No ejecutar Codex directamente.
+
+No utilizar /codex:review ni
+/codex:adversarial-review dentro de este flujo.
+
+### Evaluacion
+
+Interpretar el resultado JSON.
+
+Si devuelve PASS:
+
+- Verificar REVIEWER/pending.
+- Continuar automaticamente a RISK_ASSESSOR.
+
+Si devuelve BLOCK:
+
+- Informar hallazgos bloqueantes.
+- Informar problemas de cobertura o integridad.
+- Continuar a Autocorreccion.
+
+Si devuelve ERROR:
+
+- Informar el error tecnico.
+- Informar posibles errores de autenticacion,
+  timeout o disponibilidad del proveedor.
+- Detener el flujo.
+
+Si ocurre un error inesperado y la tarea
+permanece en REVIEWER/running, intentar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" REVIEWER failed
+
+No ignorar errores de actualizacion.
+
+### Restricciones
+
+No corregir fuera del circuito de Autocorreccion.
+No volver a invocar CODE sin autorizacion
+de remediation.mjs.
+No modificar resultados de Codex.
+No eliminar hallazgos.
+No modificar politicas.
+No reintentar REVIEWER sin una correccion
+autorizada.
+
+## Etapa 9 - RISK_ASSESSOR
+
+### Condiciones de entrada
+
+Continuar solamente si:
+
+- La tarea esta en REVIEWER/pending, o
+- remediation.mjs devolvio ESCALATE y la tarea
+  sigue bloqueada en la etapa de origen.
+
+### Ejecucion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/risk-assessor.mjs" "<task_id>"
+
+El controlador clasifica el riesgo de forma
+determinista segun policies/risk.json. No
+invocar un agente para evaluar el riesgo.
+
+### Evaluacion
+
+Si devuelve AUTO_APPROVED (riesgo bajo):
+
+- Verificar RISK_ASSESSOR/pending.
+- Informar los resultados.
+- Continuar automaticamente a MAIN.
+
+Si devuelve HUMAN_APPROVAL_REQUIRED (riesgo alto):
+
+- Verificar RISK_ASSESSOR/awaiting_approval.
+- Mostrar el contenido de decision-request.md.
+- Informar que la decision la toma una persona
+  con el comando /software-factory:decidir <task_id>.
+- Detener el flujo.
+
+Si devuelve ERROR:
+
+- Informar el error.
+- Detener el flujo.
+
+### Restricciones
+
+- No ejecutar decide.mjs: la decision es
+  exclusivamente humana.
+- No escribir ni modificar risk.json,
+  decision.json, escalation.json,
+  decision-request.md ni main.json.
+- No sugerir que la tarea esta aprobada
+  mientras espere una decision.
+
+## Etapa 10 - MAIN
+
+### Condiciones de entrada
+
+Continuar solamente si la tarea esta en
+RISK_ASSESSOR/pending (riesgo bajo, o aprobada
+por una persona con decide.mjs).
+
+### Ejecucion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/main.mjs" "<task_id>"
+
+El controlador hace el commit con los archivos
+auditados y lo integra en main con
+merge --ff-only. No hace push.
+
+### Evaluacion
+
+Si devuelve MERGED:
+
+- Verificar MAIN/pending.
+- Informar el commit, el titulo y los archivos.
+- Finalizar el flujo.
+
+Si devuelve BLOCK:
+
+- main avanzo desde el inicio de la tarea.
+- Informar que hay que relanzar el objetivo
+  sobre el main actual.
+- Detener el flujo.
+
+Si devuelve ERROR:
+
+- Informar el error.
+- No intentar reparar el repositorio.
+- Detener el flujo.
+
+### Restricciones
+
+- No ejecutar git commit, git merge, git push,
+  git rebase ni git reset directamente.
+- No integrar si MAIN no lo hizo.
 
 ## Resultado final
 
@@ -760,8 +1015,10 @@ Informar:
 - Archivos de informes generados.
 - Advertencias y limitaciones.
 - Proxima etapa, si corresponde.
+- Resultado de las pruebas ejecutadas en CODE.
 - Cantidad de correcciones automaticas.
 - Limite de correcciones permitido.
+- Etapa de origen de cada correccion.
 - Historial de resultados por intento.
 - Hallazgos bloqueantes iniciales.
 - Hallazgos bloqueantes de la ultima auditoria.
@@ -776,11 +1033,42 @@ Informar:
 - Hallazgos bloqueantes.
 - Limitaciones de la auditoria.
 - Resultado de integridad.
+- Resultado de QA.
+- Perfil de pruebas utilizado.
+- Validacion sintactica.
+- Archivos de pruebas ejecutados.
+- Cantidad de pruebas exitosas.
+- Cantidad de pruebas fallidas.
+- Pruebas omitidas, canceladas o TODO.
+- Duracion de ejecucion.
+- Criterios de aceptacion evaluados, con su tipo
+  [auto] o [manual].
+- Criterios no satisfechos.
+- Verificaciones manuales pendientes
+  (pending_manual_verification de qa.json), que
+  una persona debe comprobar antes de integrar.
+- Hallazgos bloqueantes.
+- Resultado de integridad.
+- Pruebas de navegador: no ejecutadas.
+- Resultado de REVIEWER.
+- Proveedor de revision.
+- Runner utilizado.
+- Modelo configurado, si corresponde.
+- Duracion de la revision.
+- Archivos revisados.
+- Hallazgos por severidad.
+- Hallazgos bloqueantes.
+- Resultado de integridad.
+- Limitaciones de la revision.
+- Errores del proveedor, si existen.
 
-No declarar la tarea completada ni aprobada
-para integracion en MAIN.
-
-REVIEWER aun esta pendiente.
+- Resultado de RISK_ASSESSOR: nivel de riesgo
+  y factores.
+- Si espera una decision: ruta de
+  decision-request.md y el comando
+  /software-factory:decidir <task_id>.
+- Resultado de MAIN: commit integrado, o motivo
+  por el que no se integro.
 
 ## Restricciones
 
@@ -788,9 +1076,19 @@ REVIEWER aun esta pendiente.
 - Delegar la implementacion exclusivamente a CODE.
 - Delegar la auditoria exclusivamente a SECURITY.
 - No crear ramas fuera de prepare-builder.mjs.
-- No ejecutar commits.
-- No realizar merges.
-- No invocar Codex.
+- No ejecutar commits ni merges directamente:
+  solo mediante main.mjs.
+- No hacer push.
+- No ejecutar decide.mjs ni tomar decisiones
+  de riesgo.
+- Invocar Codex exclusivamente mediante
+  scripts/reviewer.mjs durante REVIEWER.
+- No sustituir Codex por un agente Claude.
+- No modificar el resultado original de Codex.
+- No solicitar permisos adicionales para Codex.
+- No deshabilitar su sandbox.
+- No repetir REVIEWER sobre el mismo codigo:
+  solo despues de una correccion autorizada.
 - No invocar agentes distintos de Architect,
   CODE, SECURITY, UI/UX Y QA.
 - No modificar codigo despues de SECURITY
@@ -818,8 +1116,6 @@ REVIEWER aun esta pendiente.
 - No sobrescribir informes archivados.
 - No continuar ante errores de integridad.
 
-Finalizar despues de QA o detectar
+Finalizar despues de MAIN, al quedar la tarea
+esperando una decision humana, o al detectar
 un bloqueo o error.
-
-REVIEWER, RISK_ASSESSOR y MAIN
-todavia no estan implementados.

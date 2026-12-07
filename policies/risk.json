@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "max_human_returns": 2,
+  "high_risk": {
+    "escalated": true,
+    "human_returned": true,
+    "pending_manual_verification": true,
+    "skipped_checks": true,
+    "finding_severities": [
+      "CRITICAL",
+      "HIGH",
+      "MEDIUM"
+    ],
+    "max_retries_for_low": 2,
+    "max_changed_files": 10,
+    "max_changed_lines": 400,
+    "sensitive_paths": [
+      "**/auth/**",
+      "**/security/**",
+      "**/payment*/**",
+      "**/crypto/**",
+      "**/migrations/**"
+    ]
+  }
+}

@@ -1,18 +1,27 @@
 ---
 name: status
-description: Verifica la disponibilidad del plugin Software Factory.
+description: Muestra el estado del plugin Software Factory y las tareas que esperan una decision humana.
 disable-model-invocation: true
 ---
 
 Informa al usuario:
 
 - Plugin: Software Factory
-- Version inicial: 0.1.0
+- Version: 0.1.0
 - Orquestador: Claude Code
-- Integracion complementaria prevista: Codex
-- Etapa: INPUT hasta MAIN
-- Estado: Inicializacion
+- Revision independiente: Codex
+- Etapas: INPUT hasta MAIN
 
-No ejecutes herramientas.
-No modifiques archivos.
-No realices operaciones Git.
+Despues, si el directorio .factory/tasks existe en
+el repositorio actual, listar con Glob los archivos
+.factory/tasks/*/task.json, leerlos con Read e
+informar una tabla con task_id, etapa, estado y
+objetivo.
+
+Destacar las tareas en RISK_ASSESSOR/awaiting_approval:
+esperan una decision humana con
+/software-factory:decidir <task_id>.
+
+Solo leer archivos. No ejecutar comandos.
+No modificar archivos.
+No realizar operaciones Git.

@@ -1,86 +1,46 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import {
-  git,
   sha256,
-  createSnapshot
+  createSnapshot,
+  normalizeReviewedFiles
 } from "./lib/integrity.mjs";
+import {
+  assert,
+  assertTaskId,
+  errorMessage,
+  markFailed,
+  policyFile,
+  printFailure,
+  printResult,
+  projectRoot,
+  readJson,
+  recordBuildResult,
+  taskDirectory,
+  updateTask as updateTaskState,
+  writeJson
+} from "./lib/common.mjs";
+import {
+  interfaceFiles as detectInterfaceFiles,
+  isValidUiUxPolicy
+} from "./lib/interface.mjs";
+import { parseSections, readUiUxFlag } from "./lib/plan.mjs";
 
-const scriptsDir = path.dirname(
-  fileURLToPath(import.meta.url)
-);
-
-const pluginRoot = path.dirname(scriptsDir);
 const [action, taskId] = process.argv.slice(2);
 
-function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
-
-function readJson(file) {
-  return JSON.parse(
-    fs.readFileSync(file, "utf8")
-  );
-}
-
-function writeJson(file, data) {
-  fs.writeFileSync(
-    file,
-    JSON.stringify(data, null, 2) + "\n",
-    { flag: "wx" }
-  );
-}
-
 function updateTask(status) {
-  return JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        path.join(scriptsDir, "update-task.mjs"),
-        taskId,
-        "UI_UX",
-        status
-      ],
-      { encoding: "utf8" }
-    )
-  );
+  return updateTaskState(taskId, "UI_UX", status);
 }
 
 function readArchitectFlag(plan) {
-  let inside = false;
-  const flags = [];
-
-  for (const line of plan.split(/\r?\n/)) {
-    if (
-      line.trim() === "## Especialistas necesarios"
-    ) {
-      inside = true;
-      continue;
-    }
-
-    if (inside && line.startsWith("## ")) {
-      break;
-    }
-
-    if (
-      inside &&
-      /^\s*UI_UX_REQUIRED:/.test(line)
-    ) {
-      flags.push(line.trim());
-    }
-  }
+  const flag = readUiUxFlag(parseSections(plan));
 
   assert(
-    flags.length === 1 &&
-    /^UI_UX_REQUIRED: (true|false)$/.test(flags[0]),
+    flag !== null,
     "Clasificacion de Architect invalida."
   );
 
-  return flags[0] === "UI_UX_REQUIRED: true";
+  return flag;
 }
 
 let started = false;
@@ -91,21 +51,13 @@ try {
     "Utilizar start o finalize."
   );
 
-  assert(
-    /^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId ?? ""),
-    "Identificador de tarea invalido."
-  );
+  assertTaskId(taskId);
 
-  const root = git([
-    "rev-parse",
-    "--show-toplevel"
-  ], process.cwd());
+  const root = projectRoot();
 
   process.chdir(root);
 
-  const taskDir = path.join(
-    root, ".factory", "tasks", taskId
-  );
+  const taskDir = taskDirectory(root, taskId);
 
   const task = readJson(
     path.join(taskDir, "task.json")
@@ -131,36 +83,13 @@ try {
   const planFile = path.join(taskDir, "plan.md");
   const planRaw = fs.readFileSync(planFile);
 
-  const policyRaw = fs.readFileSync(
-    path.join(pluginRoot, "policies", "ui-ux.json")
-  );
+  const policyRaw = fs.readFileSync(policyFile("ui-ux.json"));
 
   const policy = JSON.parse(policyRaw);
 
-  const severities = [
-    "CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"
-  ];
+  assert(isValidUiUxPolicy(policy), "Politica UI/UX invalida.");
 
-  assert(
-    policy.schema_version === 1 &&
-    policy.execution === "conditional" &&
-    policy.allow_code_modifications === false &&
-    policy.block_on_incomplete_audit === true &&
-    Array.isArray(policy.interface_extensions) &&
-    policy.interface_extensions.every(
-      x => typeof x === "string" && x.startsWith(".")
-    ) &&
-    policy.interface_extensions.length > 0 &&
-    Array.isArray(policy.interface_path_segments) &&
-    policy.interface_path_segments.every(
-      x => typeof x === "string" && x.length > 0
-    ) &&
-    JSON.stringify(policy.allowed_severities) ===
-      JSON.stringify(severities) &&
-    JSON.stringify(policy.blocking_severities) ===
-      JSON.stringify(["CRITICAL", "HIGH"]),
-    "Politica UI/UX invalida."
-  );
+  const severities = policy.allowed_severities;
 
   const attempt = task.attempt ?? 0;
 
@@ -206,51 +135,30 @@ try {
   function finish(result) {
     writeJson(resultFile, result);
 
-    const buildFile = path.join(
-      taskDir, "build.json"
-    );
-
-    const build = readJson(buildFile);
-
-    assert(
-      build.task_id === taskId &&
-      Array.isArray(build.specialists) &&
-      Array.isArray(build.results),
-      "Archivo build.json invalido."
-    );
-
-    if (
-      result.required &&
-      !build.specialists.includes("UI_UX")
-    ) {
-      build.specialists.push("UI_UX");
-    }
-
-    build.results.push({
+    recordBuildResult({
+      taskDir,
+      taskId,
       specialist: "UI_UX",
-      attempt,
-      decision: result.decision,
-      executed: result.executed,
-      outcome: result.outcome,
-      report: "ui-ux.json",
-      finished_at: new Date().toISOString()
+      register: result.required,
+      entry: {
+        attempt,
+        decision: result.decision,
+        executed: result.executed,
+        outcome: result.outcome,
+        report: "ui-ux.json"
+      }
     });
-
-    fs.writeFileSync(
-      buildFile,
-      JSON.stringify(build, null, 2) + "\n"
-    );
 
     const updated = updateTask(result.outcome);
 
     started = false;
 
-    console.log(JSON.stringify({
+    printResult({
       success: result.outcome === "pending",
       decision: result.decision,
       task: updated.task,
       result
-    }, null, 2));
+    });
 
     if (result.outcome !== "pending") {
       process.exitCode = 1;
@@ -275,20 +183,10 @@ try {
       planRaw.toString("utf8")
     );
 
-    const interfaceFiles = current.files
-      .map(item => item.file)
-      .filter(file => {
-        const normalized = file.toLowerCase();
-
-        return (
-          policy.interface_extensions.includes(
-            path.extname(normalized)
-          ) ||
-          normalized.split("/").some(segment =>
-            policy.interface_path_segments.includes(segment)
-          )
-        );
-      });
+    const interfaceFiles = detectInterfaceFiles(
+      current.files.map(item => item.file),
+      policy
+    );
 
     const required =
       architectRequired || interfaceFiles.length > 0;
@@ -311,6 +209,23 @@ try {
       );
     }
 
+    // Evidencia de la suite de navegador de CODE (F5): violaciones de
+    // axe no bloqueantes y capturas. Es valida porque el fingerprint no
+    // cambio desde CODE.
+    const browserRun = code.tests?.browser;
+    const browser = browserRun?.executed === true
+      ? {
+          executed: true,
+          artifacts_dir: browserRun.artifacts_dir,
+          nonblocking_violations: browserRun.nonblocking_violations,
+          screenshots: browserRun.screenshots.slice(0, policy.max_screenshots),
+          viewports: browserRun.viewports
+        }
+      : {
+          executed: false,
+          reason: browserRun?.reason ?? "Navegador no habilitado."
+        };
+
     const updated = updateTask("running");
     started = true;
 
@@ -323,6 +238,7 @@ try {
       architect_required: architectRequired,
       interface_files: interfaceFiles,
       reasons,
+      browser,
       plan_sha256: sha256(planRaw),
       policy_sha256: sha256(policyRaw),
       snapshot: current
@@ -349,7 +265,7 @@ try {
       });
 
     } else {
-      console.log(JSON.stringify({
+      printResult({
         success: true,
         decision: "REQUIRED",
         task: updated.task,
@@ -358,8 +274,9 @@ try {
         files_to_review: current.files.map(
           item => item.file
         ),
+        browser,
         reasons
-      }, null, 2));
+      });
     }
 
   } else {
@@ -468,10 +385,15 @@ try {
       counts[finding.severity]++;
     }
 
+    const reviewed = normalizeReviewedFiles(
+      root,
+      report.files_reviewed
+    );
+
     const missingFiles = before.snapshot.files
       .map(item => item.file)
       .filter(file =>
-        !report.files_reviewed.includes(file)
+        !reviewed.files.includes(file)
       );
 
     const blockingFindings = report.findings
@@ -522,6 +444,8 @@ try {
       report,
       counts,
       missing_files: missingFiles,
+      files_reviewed_normalized: reviewed.files,
+      rejected_reviewed_files: reviewed.rejected,
       blocking_findings: blockingFindings,
       integrity: {
         passed: integrityPassed,
@@ -532,22 +456,12 @@ try {
   }
 
 } catch (error) {
-  let stateError = null;
-
-  if (started) {
-    try {
-      updateTask("failed");
-    } catch (updateError) {
-      stateError = updateError.message;
-    }
-  }
-
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
     decision: "ERROR",
-    error: error.message,
-    state_error: stateError
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error),
+    state_error: started
+      ? markFailed(taskId, "UI_UX")
+      : null
+  });
 }

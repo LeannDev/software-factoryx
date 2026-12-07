@@ -1,0 +1,13 @@
+# Tareas completadas
+
+| Fase | Documento | Commit |
+|---|---|---|
+| F0 | Tests propios y lib compartida ([plan-mejoras.md](../../roadmap/plan-mejoras.md#f0-base-tests-propios-y-lib-compartida)) | `bdb92d5` |
+| F1 | Encabezados del plan y umbral de QA ([plan-mejoras.md](../../roadmap/plan-mejoras.md#f1-arreglos-rápidos)) | `c9e9beb` |
+| F3 | [Autocorrección generalizada](F3-autocorreccion.md) | `a522cfc` |
+| F2 | Criterios `[auto]`/`[manual]` ([plan-mejoras.md](../../roadmap/plan-mejoras.md#f2-criterios-automanual)) | `d20c467` |
+| F3.1 | REVIEWER en la autocorrección ([plan-mejoras.md](../../roadmap/plan-mejoras.md#f31-reviewer-en-la-autocorrección)) | `29d91bd` |
+| F6 | [RISK_ASSESSOR, decisión humana y MAIN](F6-risk-assessor-y-main.md) | `5672a5f` |
+| F4 | [Perfiles por stack](F4-perfiles-por-stack.md) | `314ce39` |
+| F5 | [Suite de navegador](F5-navegador.md) | `3da8d78` |
+| 004 | [Repositorio público, CI y licencia](004-repositorio-remoto.md) | - |

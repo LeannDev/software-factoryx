@@ -1,0 +1,16 @@
+# Dependencias y artefactos locales
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Estado de Software Factory si se prueba el plugin sobre si mismo
+.factory/
+
+# Configuracion local de Claude Code
+.claude/settings.local.json
+
+# Sistema operativo y editores
+.DS_Store
+.vscode/
+.idea/

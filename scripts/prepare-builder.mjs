@@ -1,67 +1,39 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { git } from "./lib/integrity.mjs";
+import {
+  assertTaskId,
+  errorMessage,
+  markFailed,
+  printFailure,
+  printResult,
+  projectRoot,
+  readJson,
+  taskDirectory,
+  updateTask,
+  writeJson
+} from "./lib/common.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
 
-function git(args) {
-  return execFileSync("git", args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"]
-  }).trim();
-}
-
-const scriptsDir = path.dirname(
-  fileURLToPath(import.meta.url)
-);
-
-const updateScript = path.join(
-  scriptsDir,
-  "update-task.mjs"
-);
-
-let taskId;
+const taskId = process.argv[2];
 let builderStarted = false;
 let branchCreated = false;
 let branch;
 
-function updateTask(status) {
-  return JSON.parse(
-    execFileSync(
-      process.execPath,
-      [updateScript, taskId, "BUILDER", status],
-      { encoding: "utf8" }
-    )
-  );
-}
-
 try {
-  taskId = process.argv[2];
+  assertTaskId(taskId);
 
-  if (!taskId || !/^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId)) {
-    throw new Error("Identificador de tarea invalido.");
-  }
+  const root = projectRoot();
 
-  const projectRoot = git([
-    "rev-parse",
-    "--show-toplevel"
-  ]);
+  process.chdir(root);
 
-  process.chdir(projectRoot);
-
-  const taskDir = path.join(
-    projectRoot,
-    ".factory",
-    "tasks",
-    taskId
-  );
+  const taskDir = taskDirectory(root, taskId);
 
   const taskFile = path.join(taskDir, "task.json");
   const planFile = path.join(taskDir, "plan.md");
   const buildFile = path.join(taskDir, "build.json");
 
-  const task = JSON.parse(
-    fs.readFileSync(taskFile, "utf8")
-  );
+  const task = readJson(taskFile);
 
   if (
     task.schema_version !== 1 ||
@@ -83,6 +55,9 @@ try {
   if (!fs.existsSync(planFile)) {
     throw new Error("No existe plan.md.");
   }
+
+  // El perfil y el override no pueden cambiar desde INPUT.
+  loadTaskProfile(root, task);
 
   if (fs.existsSync(buildFile)) {
     throw new Error("Ya existe build.json.");
@@ -128,7 +103,7 @@ try {
   }
 
   // Validar plan y registrar inicio de BUILDER.
-  updateTask("running");
+  updateTask(taskId, "BUILDER", "running");
   builderStarted = true;
 
   // Crear y activar la rama de trabajo.
@@ -155,41 +130,27 @@ try {
     errors: []
   };
 
-  fs.writeFileSync(
-    buildFile,
-    JSON.stringify(build, null, 2) + "\n",
-    { flag: "wx" }
-  );
+  writeJson(buildFile, build);
 
   // Validar el entorno y registrar la rama en task.json.
-  const result = updateTask("pending");
+  const result = updateTask(taskId, "BUILDER", "pending");
 
-  console.log(JSON.stringify({
+  printResult({
     success: true,
     task: result.task,
     build_file: buildFile,
     build
-  }, null, 2));
+  });
 
 } catch (error) {
-  let stateError = null;
-
-  if (builderStarted) {
-    try {
-      updateTask("failed");
-    } catch (updateError) {
-      stateError = updateError.message;
-    }
-  }
-
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
     task_id: taskId ?? null,
     branch: branch ?? null,
     branch_created: branchCreated,
-    error: error.message,
-    state_error: stateError
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error),
+    state_error: builderStarted
+      ? markFailed(taskId, "BUILDER")
+      : null
+  });
 }

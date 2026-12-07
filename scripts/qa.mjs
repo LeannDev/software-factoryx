@@ -1,54 +1,36 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import {
-  git,
   sha256,
-  createSnapshot
+  createSnapshot,
+  normalizeReviewedFiles
 } from "./lib/integrity.mjs";
-import { runQA } from "./lib/qa-runner.mjs";
+import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
+import {
+  parseAcceptanceCriteria,
+  parseSections
+} from "./lib/plan.mjs";
+import {
+  assert,
+  assertTaskId,
+  errorMessage,
+  markFailed,
+  policyFile,
+  printFailure,
+  printResult,
+  projectRoot,
+  readJson,
+  recordBuildResult,
+  taskDirectory,
+  updateTask as updateTaskState,
+  writeJson
+} from "./lib/common.mjs";
 
-const scriptsDir = path.dirname(
-  fileURLToPath(import.meta.url)
-);
-
-const pluginRoot = path.dirname(scriptsDir);
 const [action, taskId] = process.argv.slice(2);
 
-function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
-
-function readJson(file) {
-  return JSON.parse(
-    fs.readFileSync(file, "utf8")
-  );
-}
-
-function writeJson(file, data) {
-  fs.writeFileSync(
-    file,
-    JSON.stringify(data, null, 2) + "\n",
-    { flag: "wx" }
-  );
-}
-
 function updateTask(status) {
-  return JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        path.join(scriptsDir, "update-task.mjs"),
-        taskId,
-        "QA",
-        status
-      ],
-      { encoding: "utf8" }
-    )
-  );
+  return updateTaskState(taskId, "QA", status);
 }
 
 let started = false;
@@ -59,21 +41,13 @@ try {
     "Utilizar start o finalize."
   );
 
-  assert(
-    /^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId ?? ""),
-    "Identificador de tarea invalido."
-  );
+  assertTaskId(taskId);
 
-  const root = git([
-    "rev-parse",
-    "--show-toplevel"
-  ], process.cwd());
+  const root = projectRoot();
 
   process.chdir(root);
 
-  const taskDir = path.join(
-    root, ".factory", "tasks", taskId
-  );
+  const taskDir = taskDirectory(root, taskId);
 
   const task = readJson(
     path.join(taskDir, "task.json")
@@ -110,33 +84,28 @@ try {
   const planFile = path.join(taskDir, "plan.md");
   const planRaw = fs.readFileSync(planFile);
 
-  const policyFile = path.join(
-    pluginRoot, "policies", "qa.json"
+  const planCriteria = parseAcceptanceCriteria(
+    parseSections(planRaw.toString("utf8"))
   );
 
-  const policyRaw = fs.readFileSync(policyFile);
+  assert(
+    planCriteria.problems.length === 0,
+    `Criterios de aceptacion del plan invalidos: ${
+      planCriteria.problems.join(" ")
+    }`
+  );
+
+  const qaPolicyFile = policyFile("qa.json");
+
+  const policyRaw = fs.readFileSync(qaPolicyFile);
   const policy = JSON.parse(policyRaw);
 
   assert(
-    policy.schema_version === 1 &&
-    policy.required === true &&
-    policy.profile === "node-native" &&
-    JSON.stringify(policy.syntax_extensions) ===
-      JSON.stringify([".js", ".mjs", ".cjs"]) &&
-    policy.require_unit_tests_for_javascript === true &&
-    policy.minimum_passed_tests === 1 &&
-    policy.allow_failed_tests === false &&
-    policy.allow_skipped_tests === false &&
-    policy.allow_todo_tests === false &&
-    policy.allow_code_modifications === false &&
-    policy.allow_dependency_installation === false &&
-    policy.require_integrity === true &&
-    policy.require_agent_review === true &&
-    policy.timeout_ms === 60000 &&
-    policy.max_output_bytes === 1048576 &&
-    policy.browser?.enabled === false,
+    isValidQaPolicy(policy),
     "Politica QA invalida."
   );
+
+  const profile = loadTaskProfile(root, task);
 
   assert(
     code.task_id === taskId &&
@@ -193,51 +162,30 @@ try {
       ...result
     });
 
-    const buildFile = path.join(
-      taskDir, "build.json"
-    );
-
-    const build = readJson(buildFile);
-
-    assert(
-      build.task_id === taskId &&
-      Array.isArray(build.specialists) &&
-      Array.isArray(build.results),
-      "Archivo build.json invalido."
-    );
-
-    if (
-      result.agent_executed &&
-      !build.specialists.includes("QA")
-    ) {
-      build.specialists.push("QA");
-    }
-
-    build.results.push({
+    recordBuildResult({
+      taskDir,
+      taskId,
       specialist: "QA",
-      attempt,
-      decision: result.decision,
-      outcome: result.outcome,
-      executed: result.agent_executed,
-      report: "qa.json",
-      finished_at: new Date().toISOString()
+      register: result.agent_executed,
+      entry: {
+        attempt,
+        decision: result.decision,
+        outcome: result.outcome,
+        executed: result.agent_executed,
+        report: "qa.json"
+      }
     });
-
-    fs.writeFileSync(
-      buildFile,
-      JSON.stringify(build, null, 2) + "\n"
-    );
 
     const updated = updateTask(result.outcome);
 
     started = false;
 
-    console.log(JSON.stringify({
+    printResult({
       success: result.decision === "PASS",
       decision: result.decision,
       task: updated.task,
       result
-    }, null, 2));
+    });
 
     if (result.decision !== "PASS") {
       process.exitCode = 1;
@@ -273,13 +221,15 @@ try {
       created_at: new Date().toISOString(),
       policy_sha256: sha256(policyRaw),
       plan_sha256: sha256(planRaw),
+      acceptance_criteria: planCriteria.criteria,
       snapshot: current
     });
 
     const execution = runQA(
       root,
       current,
-      policy
+      policy,
+      profile
     );
 
     const after = createSnapshot(root);
@@ -287,15 +237,30 @@ try {
     const integrityPassed =
       current.fingerprint === after.fingerprint &&
       sha256(policyRaw) ===
-        sha256(fs.readFileSync(policyFile)) &&
+        sha256(fs.readFileSync(qaPolicyFile)) &&
       sha256(planRaw) ===
         sha256(fs.readFileSync(planFile));
+
+    // Resultados end-to-end de la suite de navegador de CODE (F5).
+    const browserRun = code.tests?.browser;
 
     writeJson(executionFile, {
       schema_version: 1,
       task_id: taskId,
       attempt,
       ...execution,
+      browser: browserRun?.executed === true
+        ? {
+            executed: true,
+            passed: browserRun.passed,
+            files: browserRun.files,
+            counts: browserRun.counts,
+            artifacts_dir: browserRun.artifacts_dir
+          }
+        : {
+            executed: false,
+            reason: browserRun?.reason ?? "Navegador no habilitado."
+          },
       integrity: {
         passed: integrityPassed,
         before: current.fingerprint,
@@ -310,6 +275,7 @@ try {
         execution_passed: execution.passed,
         agent_executed: false,
         violations: execution.violations,
+        issues: execution.issues,
         integrity: {
           passed: integrityPassed,
           before: current.fingerprint,
@@ -318,17 +284,22 @@ try {
       });
 
     } else {
-      console.log(JSON.stringify({
+      printResult({
         success: true,
         decision: "REVIEW_REQUIRED",
         task: updated.task,
         execution_file: executionFile,
         snapshot_file: snapshotFile,
+        acceptance_criteria: planCriteria.criteria,
         unit_tests: {
           executed: execution.unit_tests.executed,
           counts: execution.unit_tests.counts ?? null
+        },
+        browser: {
+          executed: browserRun?.executed === true,
+          counts: browserRun?.counts ?? null
         }
-      }, null, 2));
+      });
     }
 
   } else {
@@ -388,8 +359,11 @@ try {
       "No existen criterios de aceptacion evaluados."
     );
 
+    const evaluations = new Map();
+
     for (const criterion of report.acceptance_criteria) {
       assert(
+        typeof criterion.id === "string" &&
         typeof criterion.criterion === "string" &&
         criterion.criterion.trim().length > 0 &&
         ["MET", "NOT_MET", "NOT_VERIFIED"]
@@ -398,6 +372,20 @@ try {
         criterion.evidence.trim().length > 0,
         "Criterio de aceptacion invalido."
       );
+
+      const id = criterion.id.trim().toUpperCase().replace("-", "");
+
+      assert(
+        planCriteria.criteria.some(item => item.id === id),
+        `Criterio desconocido en el informe QA: ${criterion.id}`
+      );
+
+      assert(
+        !evaluations.has(id),
+        `Criterio duplicado en el informe QA: ${criterion.id}`
+      );
+
+      evaluations.set(id, criterion);
     }
 
     assert(
@@ -443,19 +431,52 @@ try {
       ids.add(finding.id);
     }
 
+    const reviewed = normalizeReviewedFiles(
+      root,
+      report.files_reviewed
+    );
+
     const missingFiles = before.snapshot.files
       .map(item => item.file)
       .filter(file =>
-        !report.files_reviewed.includes(file)
+        !reviewed.files.includes(file)
       );
 
-    const unmetCriteria = report.acceptance_criteria
-      .filter(item => item.status !== "MET");
+    // [auto]: debe quedar MET. [manual]: NOT_VERIFIED no bloquea y
+    // queda como verificacion humana pendiente; NOT_MET si bloquea.
+    const missingCriteria = [];
+    const unmetCriteria = [];
+    const pendingManualVerification = [];
+
+    for (const planned of planCriteria.criteria) {
+      const evaluation = evaluations.get(planned.id);
+
+      if (!evaluation) {
+        missingCriteria.push(planned.id);
+        continue;
+      }
+
+      const entry = {
+        id: planned.id,
+        type: planned.type,
+        criterion: `${planned.id}: ${planned.text}`,
+        status: evaluation.status,
+        evidence: evaluation.evidence
+      };
+
+      if (
+        planned.type === "manual" &&
+        evaluation.status === "NOT_VERIFIED"
+      ) {
+        pendingManualVerification.push(entry);
+      } else if (evaluation.status !== "MET") {
+        unmetCriteria.push(entry);
+      }
+    }
 
     const blockingFindings = report.findings
       .filter(item =>
-        ["CRITICAL", "HIGH", "MEDIUM"]
-          .includes(item.severity)
+        policy.blocking_severities.includes(item.severity)
       );
 
     const integrityPassed =
@@ -475,6 +496,7 @@ try {
       !integrityPassed ||
       report.assessment_status !== "COMPLETED" ||
       missingFiles.length > 0 ||
+      missingCriteria.length > 0 ||
       unmetCriteria.length > 0 ||
       blockingFindings.length > 0
     ) {
@@ -491,7 +513,11 @@ try {
       execution_passed: true,
       report,
       missing_files: missingFiles,
+      files_reviewed_normalized: reviewed.files,
+      rejected_reviewed_files: reviewed.rejected,
+      missing_criteria: missingCriteria,
       unmet_criteria: unmetCriteria,
+      pending_manual_verification: pendingManualVerification,
       blocking_findings: blockingFindings,
       integrity: {
         passed: integrityPassed,
@@ -502,22 +528,12 @@ try {
   }
 
 } catch (error) {
-  let stateError = null;
-
-  if (started) {
-    try {
-      updateTask("failed");
-    } catch (updateError) {
-      stateError = updateError.message;
-    }
-  }
-
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
     decision: "ERROR",
-    error: error.message,
-    state_error: stateError
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error),
+    state_error: started
+      ? markFailed(taskId, "QA")
+      : null
+  });
 }

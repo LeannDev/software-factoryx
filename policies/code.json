@@ -1,9 +1,5 @@
 {
-  "schema_version": 1,
-  "allowed_prefixes": [
-    "src/",
-    "tests/"
-  ],
+  "schema_version": 2,
   "allow_file_deletion": false,
   "allow_symbolic_links": false,
   "allow_executable_files": false,

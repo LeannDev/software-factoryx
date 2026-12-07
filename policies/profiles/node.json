@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "name": "node",
+  "description": "Node.js con el runner integrado node:test.",
+  "detect": {
+    "all": [],
+    "any": [
+      "package.json"
+    ],
+    "any_extension": [
+      ".js",
+      ".mjs",
+      ".cjs"
+    ],
+    "none": [
+      "manage.py",
+      "pyproject.toml",
+      "requirements.txt",
+      "setup.py",
+      "setup.cfg"
+    ]
+  },
+  "paths": {
+    "allowed": [
+      "src/**",
+      "tests/**"
+    ],
+    "forbidden": [],
+    "sensitive": []
+  },
+  "tests": {
+    "source_extensions": [
+      ".js",
+      ".mjs",
+      ".cjs"
+    ],
+    "discovery": [
+      "tests/**/*.test.js",
+      "tests/**/*.test.mjs",
+      "tests/**/*.test.cjs"
+    ],
+    "new_file_patterns": [
+      "tests/**/*.test.js",
+      "tests/**/*.test.mjs",
+      "tests/**/*.test.cjs"
+    ],
+    "guidance": [
+      "Las pruebas se ejecutan con node --test, sin dependencias externas.",
+      "Los archivos de pruebas se llaman tests/**/*.test.js, .mjs o .cjs.",
+      "Preferir probar funciones puras importadas directamente desde src/.",
+      "Un archivo de pruebas sin pruebas bloquea la etapa."
+    ]
+  },
+  "interpreter": {
+    "candidates": [
+      "{node}"
+    ],
+    "requires": [],
+    "requires_text": []
+  },
+  "checks": [
+    {
+      "name": "syntax",
+      "kind": "per_file",
+      "extensions": [
+        ".js",
+        ".mjs",
+        ".cjs"
+      ],
+      "args": [
+        "--check",
+        "./{file}"
+      ],
+      "issue": "syntax_error"
+    }
+  ],
+  "test_command": {
+    "args": [
+      "--test",
+      "--test-reporter=tap",
+      "{test_files}"
+    ],
+    "format": "tap",
+    "no_tests_exit_codes": []
+  },
+  "env": {
+    "set": {},
+    "passthrough": []
+  },
+  "browser": {
+    "discovery": [
+      "tests/e2e/**/*.spec.mjs",
+      "tests/e2e/**/*.spec.js"
+    ],
+    "requires": [
+      {
+        "file": "node_modules/@playwright/test/cli.js",
+        "message": "Falta @playwright/test en el proyecto (npm install -D @playwright/test)."
+      },
+      {
+        "file": "node_modules/@axe-core/playwright/package.json",
+        "message": "Falta @axe-core/playwright en el proyecto (npm install -D @axe-core/playwright)."
+      }
+    ],
+    "config_files": [
+      "playwright.config.js",
+      "playwright.config.mjs",
+      "playwright.config.cjs",
+      "playwright.config.ts"
+    ],
+    "forbidden": [
+      "playwright.config.*"
+    ],
+    "command": {
+      "args": [
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        "--reporter=junit",
+        "--retries=0",
+        "--workers=1",
+        "--browser=chromium",
+        "--output={artifacts}/results",
+        "{test_files}"
+      ],
+      "env": {
+        "PLAYWRIGHT_JUNIT_OUTPUT_NAME": "{report}"
+      },
+      "format": "junit"
+    },
+    "guidance": [
+      "Las pruebas end-to-end se escriben con Playwright en tests/e2e/**/*.spec.mjs.",
+      "Importar siempre el fixture de la factory: const { test, expect } = await import(process.env.SF_BROWSER_FIXTURE); nunca test de @playwright/test directamente.",
+      "Navegar con rutas relativas (page.goto(\"/\")): el servidor y baseURL los define playwright.config del proyecto.",
+      "No mencionar SF_BROWSER_ARTIFACTS ni escribir registros de accesibilidad: los genera la factory.",
+      "No usar test.skip, test.fixme, test.only ni reintentos."
+    ]
+  }
+}

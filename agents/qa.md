@@ -26,6 +26,8 @@ Recibiras:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta de task.json.
+- Ruta de profile-summary.md (perfil del stack:
+  rutas sensibles y como se ejecutan las pruebas).
 - Ruta de plan.md.
 - Ruta de code.json.
 - Ruta de security.json.
@@ -53,8 +55,10 @@ devolver INCOMPLETE.
 
 1. Analizar el objetivo original.
 2. Leer el plan tecnico.
-3. Identificar los criterios de aceptacion.
-4. Inspeccionar la implementacion.
+3. Leer los criterios de aceptacion en
+   acceptance_criteria de qa-snapshot.json.
+4. Inspeccionar la implementacion, incluyendo
+   todos los archivos de qa-snapshot.json.
 5. Inspeccionar las pruebas existentes.
 6. Analizar los resultados reales del runner.
 7. Evaluar la suficiencia de las pruebas.
@@ -111,10 +115,14 @@ Devolver exclusivamente JSON valido:
 {
   "assessment_status": "COMPLETED",
   "summary": "Resumen de calidad",
-  "files_reviewed": [],
+  "files_reviewed": [
+    "src/example.mjs",
+    "tests/example.test.mjs"
+  ],
   "acceptance_criteria": [
     {
-      "criterion": "Criterio del plan",
+      "id": "CA1",
+      "criterion": "Texto del criterio del plan",
       "status": "MET",
       "evidence": "Evidencia verificable"
     }
@@ -123,6 +131,21 @@ Devolver exclusivamente JSON valido:
   "limitations": [],
   "recommendations": []
 }
+
+Reglas de files_reviewed:
+
+- Incluir todos los valores files[].file de
+  qa-snapshot.json, sin omitir ninguno.
+- Escribir cada ruta relativa a la raiz del
+  proyecto, exactamente como aparece en el
+  snapshot (por ejemplo src/example.mjs).
+- No usar rutas absolutas aunque las hayas
+  utilizado para leer los archivos.
+- Incluir solo archivos que realmente leiste.
+  Si no pudiste leer alguno, no lo incluyas y
+  documentalo en limitations.
+- Un archivo del snapshot ausente en
+  files_reviewed bloquea la etapa.
 
 Estados permitidos de assessment_status:
 
@@ -135,6 +158,26 @@ Estados de cada criterio:
 - MET
 - NOT_MET
 - NOT_VERIFIED
+
+Reglas de acceptance_criteria:
+
+- Evaluar todos los criterios de acceptance_criteria
+  de qa-snapshot.json, una entrada por criterio,
+  con su id exacto (CA1, CA2, ...).
+- No agregar criterios que no esten en el plan.
+- Criterios [auto]: MET solo si una prueba ejecutada
+  por el runner los verifica. Para un criterio de
+  frontend, la prueba tiene que ser end-to-end y
+  haber pasado (qa-execution.json, campo browser). Si ninguna prueba los
+  cubre, usar NOT_VERIFIED: la implementacion volvera
+  a CODE para agregar la prueba.
+- Criterios [manual]: usar NOT_VERIFIED cuando no
+  puedan comprobarse sin navegador o sin una persona;
+  quedaran como verificacion humana pendiente. Usar
+  NOT_MET solo si la inspeccion revela un defecto
+  concreto (por ejemplo, un contraste calculado por
+  debajo del minimo), con la evidencia.
+- Un criterio del plan sin evaluar bloquea la etapa.
 
 Cada hallazgo debe tener:
 
@@ -156,7 +199,5 @@ Severidades:
 - LOW
 - INFO
 
-Incluir todos los criterios de aceptacion
-establecidos por Architect.
 
 La decision final sera aplicada por un script.

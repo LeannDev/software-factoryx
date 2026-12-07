@@ -1,16 +1,82 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "enabled": true,
-  "max_retries": 2,
-  "retryable_severities": [
-    "HIGH",
-    "MEDIUM"
-  ],
-  "human_review_severities": [
-    "CRITICAL"
-  ],
+  "max_retries": 3,
+  "max_feedback_bytes": 20000,
   "require_complete_audit": true,
   "require_integrity": true,
   "require_full_reaudit": true,
-  "allow_scope_expansion": false
+  "allow_scope_expansion": false,
+  "allow_new_test_files": true,
+  "stop_on_repeated_problem": true,
+  "stages": {
+    "CODE": {
+      "retryable_issues": [
+        "syntax_error",
+        "test_failed",
+        "test_cancelled",
+        "test_skipped",
+        "test_todo",
+        "insufficient_tests",
+        "missing_tests",
+        "empty_test_file",
+        "collection_error",
+        "missing_migration",
+        "e2e_failed",
+        "a11y_violation",
+        "responsive_overflow",
+        "missing_e2e_tests",
+        "unaudited_e2e_test"
+      ]
+    },
+    "SECURITY": {
+      "retryable_severities": [
+        "HIGH",
+        "MEDIUM"
+      ],
+      "human_review_severities": [
+        "CRITICAL"
+      ]
+    },
+    "UI_UX": {
+      "retryable_severities": [
+        "CRITICAL",
+        "HIGH"
+      ],
+      "human_review_severities": []
+    },
+    "QA": {
+      "retryable_issues": [
+        "syntax_error",
+        "test_failed",
+        "test_cancelled",
+        "test_skipped",
+        "test_todo",
+        "insufficient_tests",
+        "missing_tests",
+        "empty_test_file",
+        "collection_error",
+        "missing_migration"
+      ],
+      "retryable_severities": [
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM"
+      ],
+      "human_review_severities": [],
+      "retryable_criteria": [
+        "NOT_MET",
+        "NOT_VERIFIED"
+      ]
+    },
+    "REVIEWER": {
+      "retryable_severities": [
+        "HIGH",
+        "MEDIUM"
+      ],
+      "human_review_severities": [
+        "CRITICAL"
+      ]
+    }
+  }
 }

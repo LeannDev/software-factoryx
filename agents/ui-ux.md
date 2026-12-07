@@ -26,6 +26,8 @@ Recibiras:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta de task.json.
+- Ruta de profile-summary.md (perfil del stack:
+  rutas sensibles y como se ejecutan las pruebas).
 - Ruta de plan.md.
 - Ruta de code.json.
 - Ruta de security.json.
@@ -83,18 +85,44 @@ Evaluar cuando corresponda:
 Utilizar WCAG como referencia conceptual
 cuando resulte aplicable.
 
+## Evidencia de la suite de navegador
+
+Si ui-ux-snapshot.json tiene browser.executed true,
+la factory ejecuto las pruebas end-to-end en un
+navegador real y midio cada pagina en los viewports
+de la politica:
+
+- browser.nonblocking_violations: violaciones de
+  axe-core con impacto moderate o minor. Son
+  mediciones, no hipotesis: citar la regla (por
+  ejemplo, region o landmark-one-main) como
+  evidencia del hallazgo. Las critical y serious, y
+  el desborde horizontal, ya bloquearon CODE: si
+  llegaste aca, no existen.
+- browser.screenshots: rutas de capturas reales
+  (una por viewport). Revisarlas con Read, que puede
+  leer imagenes, para evaluar jerarquia, espaciado,
+  legibilidad y adaptacion a cada ancho.
+
+Basar en las capturas solo lo que se ve en ellas.
+
 ## Limitaciones
 
-La auditoria es estatica.
+Sin evidencia de navegador, la auditoria es
+estatica: no dispones de capturas, renderizado
+visual ni pruebas con usuarios.
 
-No dispones de navegador, capturas de pantalla,
-renderizado visual ni pruebas con usuarios.
+Con evidencia de navegador, las capturas muestran el
+estado final de cada prueba, no todos los estados
+de la interfaz.
 
-No afirmar que una interfaz fue renderizada.
+No afirmar que una interfaz fue renderizada si no
+hay capturas.
 
 No afirmar que se verifico visualmente
 el contraste, responsive design o comportamiento
-interactivo cuando no exista evidencia suficiente.
+interactivo cuando no exista evidencia suficiente
+(axe y capturas cuentan como evidencia).
 
 No certificar conformidad completa con WCAG.
 
@@ -132,11 +160,29 @@ Devolver exclusivamente un objeto JSON valido:
 {
   "audit_status": "COMPLETED",
   "summary": "Resumen de la auditoria",
-  "files_reviewed": [],
+  "files_reviewed": [
+    "src/example.mjs",
+    "tests/example.test.mjs"
+  ],
   "findings": [],
   "limitations": [],
   "recommendations": []
 }
+
+Reglas de files_reviewed:
+
+- Incluir todos los valores files[].file de
+  ui-ux-snapshot.json, sin omitir ninguno.
+- Escribir cada ruta relativa a la raiz del
+  proyecto, exactamente como aparece en el
+  snapshot (por ejemplo src/example.mjs).
+- No usar rutas absolutas aunque las hayas
+  utilizado para leer los archivos.
+- Incluir solo archivos que realmente leiste.
+  Si no pudiste leer alguno, no lo incluyas y
+  documentalo en limitations.
+- Un archivo del snapshot ausente en
+  files_reviewed bloquea la etapa.
 
 Cada elemento de findings debe tener:
 

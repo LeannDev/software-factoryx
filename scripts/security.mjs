@@ -1,54 +1,30 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import {
-  git,
   sha256,
-  createSnapshot
+  createSnapshot,
+  normalizeReviewedFiles
 } from "./lib/integrity.mjs";
-
-const scriptsDir = path.dirname(
-  fileURLToPath(import.meta.url)
-);
-
-const pluginRoot = path.dirname(scriptsDir);
+import {
+  assert,
+  assertTaskId,
+  errorMessage,
+  markFailed,
+  policyFile,
+  printFailure,
+  printResult,
+  projectRoot,
+  readJson,
+  recordBuildResult,
+  taskDirectory,
+  updateTask as updateTaskState,
+  writeJson
+} from "./lib/common.mjs";
 
 const [action, taskId] = process.argv.slice(2);
 
-function readJson(file) {
-  return JSON.parse(
-    fs.readFileSync(file, "utf8")
-  );
-}
-
-function writeJson(file, data) {
-  fs.writeFileSync(
-    file,
-    JSON.stringify(data, null, 2) + "\n",
-    { flag: "wx" }
-  );
-}
-
 function updateTask(status) {
-  return JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        path.join(scriptsDir, "update-task.mjs"),
-        taskId,
-        "SECURITY",
-        status
-      ],
-      { encoding: "utf8" }
-    )
-  );
-}
-
-function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
+  return updateTaskState(taskId, "SECURITY", status);
 }
 
 let securityStarted = false;
@@ -59,28 +35,16 @@ try {
     "Accion invalida. Utilizar start o finalize."
   );
 
-  assert(
-    /^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId ?? ""),
-    "Identificador de tarea invalido."
-  );
+  assertTaskId(taskId);
 
-  const root = git([
-    "rev-parse",
-    "--show-toplevel"
-  ], process.cwd());
+  const root = projectRoot();
 
   process.chdir(root);
 
-  const taskDir = path.join(
-    root,
-    ".factory",
-    "tasks",
-    taskId
-  );
+  const taskDir = taskDirectory(root, taskId);
 
   const taskFile = path.join(taskDir, "task.json");
   const codeFile = path.join(taskDir, "code.json");
-  const buildFile = path.join(taskDir, "build.json");
 
   const snapshotFile = path.join(
     taskDir,
@@ -97,13 +61,7 @@ try {
     "security.json"
   );
 
-  const policyFile = path.join(
-    pluginRoot,
-    "policies",
-    "security.json"
-  );
-
-  const policyRaw = fs.readFileSync(policyFile);
+  const policyRaw = fs.readFileSync(policyFile("security.json"));
   const policy = JSON.parse(policyRaw);
 
   assert(
@@ -189,7 +147,7 @@ try {
       snapshot: current
     });
 
-    console.log(JSON.stringify({
+    printResult({
       success: true,
       task: updated.task,
       snapshot_file: snapshotFile,
@@ -197,7 +155,7 @@ try {
         item => item.file
       ),
       fingerprint: current.fingerprint
-    }, null, 2));
+    });
 
   } else {
     assert(
@@ -309,10 +267,15 @@ try {
       counts[finding.severity]++;
     }
 
+    const reviewed = normalizeReviewedFiles(
+      root,
+      report.files_reviewed
+    );
+
     const missingFiles = before.snapshot.files
       .map(item => item.file)
       .filter(file =>
-        !report.files_reviewed.includes(file)
+        !reviewed.files.includes(file)
       );
 
     const blockingFindings = report.findings
@@ -363,6 +326,8 @@ try {
       report,
       counts,
       missing_files: missingFiles,
+      files_reviewed_normalized: reviewed.files,
+      rejected_reviewed_files: reviewed.rejected,
       blocking_findings: blockingFindings,
       integrity: {
         passed: integrityPassed,
@@ -373,41 +338,26 @@ try {
 
     writeJson(resultFile, result);
 
-    const build = readJson(buildFile);
-
-    assert(
-      build.task_id === taskId &&
-      Array.isArray(build.specialists) &&
-      Array.isArray(build.results),
-      "Archivo build.json invalido."
-    );
-
-    if (!build.specialists.includes("SECURITY")) {
-      build.specialists.push("SECURITY");
-    }
-
-    build.results.push({
+    recordBuildResult({
+      taskDir,
+      taskId,
       specialist: "SECURITY",
-      attempt: task.attempt ?? 0,
-      outcome,
-      report: "security.json",
-      finished_at: new Date().toISOString()
+      entry: {
+        attempt: task.attempt ?? 0,
+        outcome,
+        report: "security.json"
+      }
     });
-
-    fs.writeFileSync(
-      buildFile,
-      JSON.stringify(build, null, 2) + "\n"
-    );
 
     const updated = updateTask(outcome);
 
     securityStarted = false;
 
-    console.log(JSON.stringify({
+    printResult({
       success: decision === "PASS",
       task: updated.task,
       result
-    }, null, 2));
+    });
 
     if (decision !== "PASS") {
       process.exitCode = 1;
@@ -415,21 +365,11 @@ try {
   }
 
 } catch (error) {
-  let stateError = null;
-
-  if (securityStarted) {
-    try {
-      updateTask("failed");
-    } catch (updateError) {
-      stateError = updateError.message;
-    }
-  }
-
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
-    error: error.message,
-    state_error: stateError
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error),
+    state_error: securityStarted
+      ? markFailed(taskId, "SECURITY")
+      : null
+  });
 }

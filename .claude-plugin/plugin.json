@@ -2,6 +2,9 @@
   "name": "software-factory",
   "version": "0.1.0",
   "description": "Software Factory multiagente para el desarrollo, validacion e integracion automatizada de software.",
+  "license": "MIT",
+  "homepage": "https://github.com/LeannDev/software-factoryx",
+  "repository": "https://github.com/LeannDev/software-factoryx",
   "author": {
     "name": "Leansolo"
   },

@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Sintaxis de los scripts
+        run: |
+          for file in scripts/*.mjs scripts/lib/*.mjs hooks/*.mjs runtime/*.mjs; do
+            node --check "$file"
+          done
+
+      - name: Suite
+        run: node --test --test-concurrency=4 "tests/**/*.test.mjs"

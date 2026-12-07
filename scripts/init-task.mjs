@@ -1,14 +1,17 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
-
-function git(args) {
-  return execFileSync("git", args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"]
-  }).trim();
-}
+import { git } from "./lib/integrity.mjs";
+import {
+  errorMessage,
+  printFailure,
+  printResult,
+  projectRoot,
+  taskDirectory,
+  writeJson
+} from "./lib/common.mjs";
+import { prepareProfile, profileSummary } from "./lib/profile.mjs";
 
 try {
   const objective = process.argv.slice(2).join(" ").trim();
@@ -17,7 +20,7 @@ try {
     throw new Error("El objetivo de la tarea es obligatorio.");
   }
 
-  const projectRoot = git(["rev-parse", "--show-toplevel"]);
+  const root = projectRoot();
   const branch = git(["branch", "--show-current"]);
 
   if (branch !== "main") {
@@ -28,6 +31,17 @@ try {
 
   if (changes) {
     throw new Error("El repositorio contiene cambios pendientes.");
+  }
+
+  // Perfil del stack: se detecta y se verifica el entorno antes de
+  // crear la tarea, para no gastar en ARCHITECT si falta algo.
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-init-"));
+  let profile;
+
+  try {
+    profile = prepareProfile(root, tempDir);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 
   const baseCommit = git(["rev-parse", "HEAD"]);
@@ -46,38 +60,35 @@ try {
     base_commit: baseCommit,
     branch: null,
     risk_level: "unassessed",
-    approval: "not_evaluated"
+    approval: "not_evaluated",
+    profile: profile.record
   };
 
-  const taskDir = path.join(
-    projectRoot,
-    ".factory",
-    "tasks",
-    taskId
-  );
+  const taskDir = taskDirectory(root, taskId);
 
   fs.mkdirSync(path.dirname(taskDir), { recursive: true });
   fs.mkdirSync(taskDir);
 
   const taskFile = path.join(taskDir, "task.json");
 
-  fs.writeFileSync(
-    taskFile,
-    JSON.stringify(task, null, 2) + "\n",
-    { flag: "wx" }
-  );
+  writeJson(taskFile, task);
 
-  console.log(JSON.stringify({
+  const summaryFile = path.join(taskDir, "profile-summary.md");
+
+  fs.writeFileSync(summaryFile, profileSummary(profile.effective), {
+    flag: "wx"
+  });
+
+  printResult({
     success: true,
     task_file: taskFile,
+    profile_summary_file: summaryFile,
     task
-  }, null, 2));
+  });
 
 } catch (error) {
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
-    error: error.message
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error)
+  });
 }

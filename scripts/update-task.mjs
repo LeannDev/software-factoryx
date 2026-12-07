@@ -1,8 +1,32 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { createSnapshot } from "./lib/integrity.mjs";
+import { createSnapshot, git } from "./lib/integrity.mjs";
+import {
+  assertTaskId,
+  errorMessage,
+  policyFile,
+  printFailure,
+  printResult,
+  projectRoot as findProjectRoot,
+  readJson,
+  taskDirectory
+} from "./lib/common.mjs";
+import {
+  findSectionProblem,
+  parseAcceptanceCriteria,
+  parseSections,
+  readPlanStatus,
+  readUiUxFlag
+} from "./lib/plan.mjs";
+import {
+  REMEDIABLE_STAGES,
+  STAGE_RESULT,
+  attemptCount,
+  isValidBlockedResult,
+  isValidRemediationPolicy
+} from "./lib/remediation.mjs";
+import { isValidRiskPolicy } from "./lib/risk.mjs";
 
 const transitions = {
   "INPUT:pending": [
@@ -28,6 +52,11 @@ const transitions = {
     "CODE:blocked",
     "CODE:failed"
   ],
+  // Autocorreccion: solo la autoriza remediation.mjs.
+  "CODE:blocked": [
+    "CODE:running",
+    "RISK_ASSESSOR:running"
+  ],
   "CODE:pending": [
     "SECURITY:running"
   ],
@@ -37,7 +66,8 @@ const transitions = {
     "SECURITY:failed"
   ],
   "SECURITY:blocked": [
-    "CODE:running"
+    "CODE:running",
+    "RISK_ASSESSOR:running"
   ],
   "SECURITY:pending": [
     "UI_UX:running"
@@ -47,6 +77,10 @@ const transitions = {
     "UI_UX:blocked",
     "UI_UX:failed"
   ],
+  "UI_UX:blocked": [
+    "CODE:running",
+    "RISK_ASSESSOR:running"
+  ],
   "UI_UX:pending": [
     "QA:running"
   ],
@@ -54,6 +88,45 @@ const transitions = {
     "QA:pending",
     "QA:blocked",
     "QA:failed"
+  ],
+  "QA:blocked": [
+    "CODE:running",
+    "RISK_ASSESSOR:running"
+  ],
+  "QA:pending": [
+    "REVIEWER:running"
+  ],
+  "REVIEWER:running": [
+    "REVIEWER:pending",
+    "REVIEWER:blocked",
+    "REVIEWER:failed"
+  ],
+  "REVIEWER:blocked": [
+    "CODE:running",
+    "RISK_ASSESSOR:running"
+  ],
+  "REVIEWER:pending": [
+    "RISK_ASSESSOR:running"
+  ],
+  "RISK_ASSESSOR:running": [
+    "RISK_ASSESSOR:pending",
+    "RISK_ASSESSOR:awaiting_approval",
+    "RISK_ASSESSOR:failed"
+  ],
+  // Decision humana registrada por decide.mjs. CODE:running es la
+  // devolucion con indicaciones.
+  "RISK_ASSESSOR:awaiting_approval": [
+    "RISK_ASSESSOR:pending",
+    "RISK_ASSESSOR:rejected",
+    "CODE:running"
+  ],
+  "RISK_ASSESSOR:pending": [
+    "MAIN:running"
+  ],
+  "MAIN:running": [
+    "MAIN:pending",
+    "MAIN:blocked",
+    "MAIN:failed"
   ]
 };
 
@@ -66,28 +139,15 @@ try {
     );
   }
 
-  if (!/^SF-\d{8}-[a-f0-9-]{12}$/.test(taskId)) {
-    throw new Error("Identificador de tarea invalido.");
-  }
+  assertTaskId(taskId);
 
-  const projectRoot = execFileSync(
-    "git",
-    ["rev-parse", "--show-toplevel"],
-    { encoding: "utf8" }
-  ).trim();
+  const projectRoot = findProjectRoot();
 
-  const taskDir = path.join(
-    projectRoot,
-    ".factory",
-    "tasks",
-    taskId
-  );
+  const taskDir = taskDirectory(projectRoot, taskId);
 
   const taskFile = path.join(taskDir, "task.json");
 
-  const task = JSON.parse(
-    fs.readFileSync(taskFile, "utf8")
-  );
+  const task = readJson(taskFile);
 
   if (
     task.schema_version !== 1 ||
@@ -122,74 +182,23 @@ try {
       throw new Error("No existe plan.md.");
     }
 
-    const plan = fs.readFileSync(planFile, "utf8");
-
-    const requiredSections = [
-      "Estado",
-      "Objetivo",
-      "Contexto del proyecto",
-      "Requisitos funcionales",
-      "Requisitos no funcionales",
-      "Alcance",
-      "Fuera de alcance",
-      "Archivos afectados",
-      "Especialistas necesarios",
-      "Plan de implementacion",
-      "Estrategia de pruebas",
-      "Criterios de aceptacion",
-      "Riesgos preliminares",
-      "Supuestos y bloqueos"
-    ];
-
-    const headings = plan
-      .split(/\r?\n/)
-      .filter(line => line.startsWith("## "))
-      .map(line => line.slice(3).trim());
-
-    for (const section of requiredSections) {
-      if (!headings.includes(section)) {
-        throw new Error(
-          `Falta una seccion del plan: ${section}`
-        );
-      }
-    }
-
-    const specialistLines = [];
-    let insideSpecialists = false;
-
-    for (const line of plan.split(/\r?\n/)) {
-      if (line.trim() === "## Especialistas necesarios") {
-        insideSpecialists = true;
-        continue;
-      }
-
-      if (insideSpecialists && line.startsWith("## ")) {
-        break;
-      }
-
-      if (insideSpecialists) {
-        specialistLines.push(line);
-      }
-    }
-
-    const uiFlags = specialistLines.filter(
-      line => /^\s*UI_UX_REQUIRED:/.test(line)
+    const sections = parseSections(
+      fs.readFileSync(planFile, "utf8")
     );
 
-    if (
-      uiFlags.length !== 1 ||
-      !/^UI_UX_REQUIRED: (true|false)$/.test(
-        uiFlags[0].trim()
-      )
-    ) {
+    const sectionProblem = findSectionProblem(sections);
+
+    if (sectionProblem) {
+      throw new Error(sectionProblem);
+    }
+
+    if (readUiUxFlag(sections) === null) {
       throw new Error(
         "Clasificacion UI_UX_REQUIRED invalida."
       );
     }
 
-    const planStatus = plan.match(
-      /^## Estado[ \t]*\r?\n\s*(READY|BLOCKED)[ \t]*$/m
-    )?.[1];
+    const planStatus = readPlanStatus(sections);
 
     const expected = newStatus === "blocked"
       ? "BLOCKED"
@@ -197,6 +206,15 @@ try {
 
     if (planStatus !== expected) {
       throw new Error("El estado del plan no coincide.");
+    }
+
+    // Un plan READY debe clasificar cada criterio en [auto] o [manual].
+    if (expected === "READY") {
+      const { problems } = parseAcceptanceCriteria(sections);
+
+      if (problems.length > 0) {
+        throw new Error(problems[0]);
+      }
     }
   }
 
@@ -207,27 +225,13 @@ try {
     const expectedBranch = `factory/${taskId}`;
     const buildFile = path.join(taskDir, "build.json");
 
-    const build = JSON.parse(
-      fs.readFileSync(buildFile, "utf8")
-    );
+    const build = readJson(buildFile);
 
-    const currentBranch = execFileSync(
-      "git",
-      ["branch", "--show-current"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentBranch = git(["branch", "--show-current"], projectRoot);
 
-    const currentCommit = execFileSync(
-      "git",
-      ["rev-parse", "HEAD"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentCommit = git(["rev-parse", "HEAD"], projectRoot);
 
-    const changes = execFileSync(
-      "git",
-      ["status", "--porcelain"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const changes = git(["status", "--porcelain"], projectRoot);
 
     if (
       build.task_id !== taskId ||
@@ -252,30 +256,13 @@ try {
   ) {
     const expectedBranch = `factory/${taskId}`;
 
-    const build = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "build.json"),
-        "utf8"
-      )
-    );
+    const build = readJson(path.join(taskDir, "build.json"));
 
-    const currentBranch = execFileSync(
-      "git",
-      ["branch", "--show-current"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentBranch = git(["branch", "--show-current"], projectRoot);
 
-    const currentCommit = execFileSync(
-      "git",
-      ["rev-parse", "HEAD"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentCommit = git(["rev-parse", "HEAD"], projectRoot);
 
-    const mainCommit = execFileSync(
-      "git",
-      ["rev-parse", "main"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const mainCommit = git(["rev-parse", "main"], projectRoot);
 
     if (
       task.branch !== expectedBranch ||
@@ -294,31 +281,45 @@ try {
 
     if (newStatus === "running") {
       if (
-        task.stage === "SECURITY" &&
-        task.status === "blocked"
+        task.status === "blocked" ||
+        task.stage === "RISK_ASSESSOR"
       ) {
-        const remediation = JSON.parse(
-          fs.readFileSync(
-            path.join(taskDir, "remediation.json"),
-            "utf8"
-          )
+        // Correccion autorizada por remediation.mjs, o devolucion
+        // humana registrada por decide.mjs.
+        const humanReturn = task.stage === "RISK_ASSESSOR";
+        const remediationPolicy = readJson(
+          policyFile("remediation.json")
         );
 
-        const fixPlan = JSON.parse(
-          fs.readFileSync(
-            path.join(taskDir, "fix-plan.json"),
-            "utf8"
-          )
+        const remediation = readJson(
+          path.join(taskDir, "remediation.json")
         );
+
+        const fixPlan = readJson(
+          path.join(taskDir, "fix-plan.json")
+        );
+
+        const attempts = attemptCount(remediation);
 
         if (
+          !isValidRemediationPolicy(remediationPolicy) ||
+          (!REMEDIABLE_STAGES.includes(task.stage) && !humanReturn) ||
+          remediation.schema_version !== 2 ||
           remediation.task_id !== taskId ||
           remediation.status !== "authorized" ||
           !Number.isInteger(remediation.retries_used) ||
-          remediation.retries_used < 1 ||
-          remediation.retries_used > 2 ||
+          remediation.retries_used < 0 ||
+          remediation.retries_used >
+            remediationPolicy.max_retries ||
+          attempts < 1 ||
+          attempts !== (task.attempt ?? 0) + 1 ||
+          remediation.history?.length !== attempts ||
+          remediation.history?.at(-1)?.source_stage !==
+            task.stage ||
+          fixPlan.schema_version !== 2 ||
           fixPlan.task_id !== taskId ||
-          fixPlan.attempt !== remediation.retries_used ||
+          fixPlan.source_stage !== task.stage ||
+          fixPlan.attempt !== attempts ||
           fixPlan.previous_fingerprint !==
           remediation.previous_fingerprint
         ) {
@@ -327,42 +328,49 @@ try {
           );
         }
 
-        const previousAttempt = String(
-          remediation.retries_used - 1
-        ).padStart(3, "0");
-
-        const previousSecurity = JSON.parse(
-          fs.readFileSync(
-            path.join(
-              taskDir,
-              "attempts",
-              previousAttempt,
-              "security.json"
-            ),
-            "utf8"
-          )
+        const previousAttempt = String(attempts - 1).padStart(3, "0");
+        const archived = name => readJson(
+          path.join(taskDir, "attempts", previousAttempt, name)
         );
 
-        if (
-          previousSecurity.task_id !== taskId ||
-          previousSecurity.decision !== "BLOCK" ||
-          previousSecurity.integrity?.passed !== true ||
-          previousSecurity.integrity?.after !==
-          remediation.previous_fingerprint
+        if (humanReturn) {
+          const riskPolicy = readJson(policyFile("risk.json"));
+          const risk = archived("risk.json");
+          const decision = archived("decision.json");
+
+          if (
+            !isValidRiskPolicy(riskPolicy) ||
+            remediation.human_returns < 1 ||
+            remediation.human_returns > riskPolicy.max_human_returns ||
+            risk.task_id !== taskId ||
+            risk.level !== "HIGH" ||
+            risk.fingerprint !== remediation.previous_fingerprint ||
+            decision.task_id !== taskId ||
+            decision.decision !== "RETURN" ||
+            decision.fingerprint !== remediation.previous_fingerprint
+          ) {
+            throw new Error(
+              "No existe una devolucion humana valida."
+            );
+          }
+
+        } else if (
+          !isValidBlockedResult(
+            task.stage,
+            archived(STAGE_RESULT[task.stage]),
+            taskId,
+            remediation.previous_fingerprint
+          )
         ) {
           throw new Error(
-            "No existe una auditoria valida para corregir."
+            "No existe un bloqueo valido para corregir."
           );
         }
 
-        task.attempt = remediation.retries_used;
+        task.attempt = attempts;
 
       } else {
-        const changes = execFileSync(
-          "git",
-          ["status", "--porcelain"],
-          { encoding: "utf8", cwd: projectRoot }
-        ).trim();
+        const changes = git(["status", "--porcelain"], projectRoot);
 
         if (changes) {
           throw new Error(
@@ -375,17 +383,13 @@ try {
     }
 
     if (newStatus === "pending") {
-      const report = JSON.parse(
-        fs.readFileSync(
-          path.join(taskDir, "code.json"),
-          "utf8"
-        )
-      );
+      const report = readJson(path.join(taskDir, "code.json"));
 
       if (
         report.task_id !== taskId ||
         report.status !== "IMPLEMENTED" ||
-        report.validation?.passed !== true
+        report.validation?.passed !== true ||
+        report.tests?.passed !== true
       ) {
         throw new Error(
           "El resultado de CODE no es valido."
@@ -398,30 +402,13 @@ try {
     newStage === "SECURITY" &&
     ["running", "pending"].includes(newStatus)
   ) {
-    const code = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "code.json"),
-        "utf8"
-      )
-    );
+    const code = readJson(path.join(taskDir, "code.json"));
 
-    const currentBranch = execFileSync(
-      "git",
-      ["branch", "--show-current"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const currentBranch = git(["branch", "--show-current"], projectRoot);
 
-    const head = execFileSync(
-      "git",
-      ["rev-parse", "HEAD"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const head = git(["rev-parse", "HEAD"], projectRoot);
 
-    const main = execFileSync(
-      "git",
-      ["rev-parse", "main"],
-      { encoding: "utf8", cwd: projectRoot }
-    ).trim();
+    const main = git(["rev-parse", "main"], projectRoot);
 
     if (
       code.task_id !== taskId ||
@@ -439,12 +426,7 @@ try {
     }
 
     if (newStatus === "pending") {
-      const security = JSON.parse(
-        fs.readFileSync(
-          path.join(taskDir, "security.json"),
-          "utf8"
-        )
-      );
+      const security = readJson(path.join(taskDir, "security.json"));
 
       if (
         security.task_id !== taskId ||
@@ -463,19 +445,9 @@ try {
     newStage === "UI_UX" &&
     ["running", "pending"].includes(newStatus)
   ) {
-    const security = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "security.json"),
-        "utf8"
-      )
-    );
+    const security = readJson(path.join(taskDir, "security.json"));
 
-    const code = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "code.json"),
-        "utf8"
-      )
-    );
+    const code = readJson(path.join(taskDir, "code.json"));
 
     const current = createSnapshot(projectRoot);
     const attempt = task.attempt ?? 0;
@@ -501,12 +473,7 @@ try {
     }
 
     if (newStatus === "pending") {
-      const ux = JSON.parse(
-        fs.readFileSync(
-          path.join(taskDir, "ui-ux.json"),
-          "utf8"
-        )
-      );
+      const ux = readJson(path.join(taskDir, "ui-ux.json"));
 
       if (
         ux.task_id !== taskId ||
@@ -530,26 +497,11 @@ try {
     newStage === "QA" &&
     ["running", "pending"].includes(newStatus)
   ) {
-    const code = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "code.json"),
-        "utf8"
-      )
-    );
+    const code = readJson(path.join(taskDir, "code.json"));
 
-    const security = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "security.json"),
-        "utf8"
-      )
-    );
+    const security = readJson(path.join(taskDir, "security.json"));
 
-    const ux = JSON.parse(
-      fs.readFileSync(
-        path.join(taskDir, "ui-ux.json"),
-        "utf8"
-      )
-    );
+    const ux = readJson(path.join(taskDir, "ui-ux.json"));
 
     const current = createSnapshot(projectRoot);
     const attempt = task.attempt ?? 0;
@@ -581,12 +533,7 @@ try {
     }
 
     if (newStatus === "pending") {
-      const qa = JSON.parse(
-        fs.readFileSync(
-          path.join(taskDir, "qa.json"),
-          "utf8"
-        )
-      );
+      const qa = readJson(path.join(taskDir, "qa.json"));
 
       if (
         qa.task_id !== taskId ||
@@ -601,6 +548,163 @@ try {
           "QA no ha superado las validaciones."
         );
       }
+    }
+  }
+
+  if (
+    newStage === "REVIEWER" &&
+    ["running", "pending"].includes(newStatus)
+  ) {
+    const readReport = name => readJson(path.join(taskDir, name));
+
+    const code = readReport("code.json");
+    const security = readReport("security.json");
+    const ux = readReport("ui-ux.json");
+    const qa = readReport("qa.json");
+
+    const current = createSnapshot(projectRoot);
+    const attempt = task.attempt ?? 0;
+
+    const reports = [code, security, ux, qa];
+
+    if (
+      reports.some(report =>
+        report.task_id !== taskId ||
+        report.attempt !== attempt ||
+        report.outcome !== "pending"
+      ) ||
+      code.status !== "IMPLEMENTED" ||
+      code.validation?.passed !== true ||
+      security.decision !== "PASS" ||
+      security.integrity?.passed !== true ||
+      !["PASS", "SKIPPED"].includes(ux.decision) ||
+      ux.integrity?.passed !== true ||
+      qa.decision !== "PASS" ||
+      qa.execution_passed !== true ||
+      qa.integrity?.passed !== true ||
+      current.branch !== `factory/${taskId}` ||
+      current.branch !== task.branch ||
+      current.head !== task.base_commit ||
+      current.main !== task.base_commit ||
+      current.fingerprint !==
+      code.validation.fingerprint ||
+      current.fingerprint !==
+      security.integrity.after ||
+      current.fingerprint !==
+      ux.integrity.after ||
+      current.fingerprint !==
+      qa.integrity.after
+    ) {
+      throw new Error(
+        "El entorno de REVIEWER no es valido."
+      );
+    }
+
+    if (newStatus === "pending") {
+      const review = readReport("reviewer.json");
+
+      if (
+        review.task_id !== taskId ||
+        review.attempt !== attempt ||
+        review.provider !== "openai" ||
+        review.decision !== "PASS" ||
+        review.outcome !== "pending" ||
+        review.execution_passed !== true ||
+        review.integrity?.passed !== true ||
+        review.integrity?.after !==
+        current.fingerprint
+      ) {
+        throw new Error(
+          "REVIEWER no ha superado las validaciones."
+        );
+      }
+    }
+  }
+
+  if (newStage === "RISK_ASSESSOR" && newStatus === "running") {
+    if (task.status === "blocked") {
+      // Escalacion: remediation.mjs determino que no es corregible
+      // automaticamente.
+      const escalation = readJson(path.join(taskDir, "escalation.json"));
+
+      if (
+        escalation.task_id !== taskId ||
+        escalation.decision !== "ESCALATE" ||
+        escalation.attempt !== (task.attempt ?? 0) ||
+        escalation.source_stage !== task.stage
+      ) {
+        throw new Error("Escalacion invalida.");
+      }
+    }
+  }
+
+  if (
+    newStage === "RISK_ASSESSOR" &&
+    ["pending", "awaiting_approval", "rejected"].includes(newStatus)
+  ) {
+    const risk = readJson(path.join(taskDir, "risk.json"));
+    const attempt = task.attempt ?? 0;
+
+    if (risk.task_id !== taskId || risk.attempt !== attempt) {
+      throw new Error("Resultado de RISK_ASSESSOR invalido.");
+    }
+
+    const decisionFile = path.join(taskDir, "decision.json");
+    const decision = fs.existsSync(decisionFile)
+      ? readJson(decisionFile)
+      : null;
+
+    const validDecision = expected =>
+      decision?.task_id === taskId &&
+      decision.attempt === attempt &&
+      decision.decision === expected &&
+      decision.fingerprint === risk.fingerprint;
+
+    const valid = {
+      awaiting_approval: risk.level === "HIGH",
+      pending: task.status === "running"
+        ? risk.level === "LOW"
+        : risk.level === "HIGH" &&
+          risk.approvable === true &&
+          validDecision("APPROVE"),
+      rejected: risk.level === "HIGH" && validDecision("REJECT")
+    }[newStatus];
+
+    if (!valid) {
+      throw new Error("La decision de riesgo no es valida.");
+    }
+  }
+
+  if (newStage === "MAIN" && newStatus === "running") {
+    const risk = readJson(path.join(taskDir, "risk.json"));
+    const current = createSnapshot(projectRoot);
+
+    if (
+      risk.task_id !== taskId ||
+      risk.attempt !== (task.attempt ?? 0) ||
+      current.branch !== task.branch ||
+      current.head !== task.base_commit ||
+      // Si main avanzo, MAIN termina bloqueado sin integrar.
+      (
+        current.main === task.base_commit &&
+        current.fingerprint !== risk.fingerprint
+      )
+    ) {
+      throw new Error("El entorno de MAIN no es valido.");
+    }
+  }
+
+  if (newStage === "MAIN" && ["pending", "blocked"].includes(newStatus)) {
+    const result = readJson(path.join(taskDir, "main.json"));
+
+    const valid = newStatus === "blocked"
+      ? result.outcome === "blocked"
+      : result.outcome === "merged" &&
+        git(["rev-parse", "main"], projectRoot) === result.commit &&
+        git(["rev-parse", task.branch], projectRoot) === result.commit;
+
+    if (result.task_id !== taskId || !valid) {
+      throw new Error("El resultado de MAIN no es valido.");
     }
   }
 
@@ -619,20 +723,18 @@ try {
 
   fs.renameSync(temporaryFile, taskFile);
 
-  console.log(JSON.stringify({
+  printResult({
     success: true,
     transition: {
       from: current,
       to: next
     },
     task
-  }, null, 2));
+  });
 
 } catch (error) {
-  console.error(JSON.stringify({
+  printFailure({
     success: false,
-    error: error.message
-  }, null, 2));
-
-  process.exitCode = 1;
+    error: errorMessage(error)
+  });
 }
