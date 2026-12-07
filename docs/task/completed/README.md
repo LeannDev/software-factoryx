@@ -10,3 +10,4 @@
 | F6 | [RISK_ASSESSOR, decisión humana y MAIN](F6-risk-assessor-y-main.md) | `5672a5f` |
 | F4 | [Perfiles por stack](F4-perfiles-por-stack.md) | `314ce39` |
 | F5 | [Suite de navegador](F5-navegador.md) | `3da8d78` |
+| 004 | [Repositorio público, CI y licencia](004-repositorio-remoto.md) | - |

@@ -29,8 +29,8 @@ Ver [task/pending](../task/pending/).
   ([002](../task/pending/002-corrida-real-navegador.md)).
 - `// @ts-check` en `scripts/lib/codex-runner.mjs`
   ([003](../task/pending/003-ts-check-codex-runner.md)).
-- Repositorio remoto y publicación de la rama
-  ([004](../task/pending/004-repositorio-remoto.md)).
+- ~~Repositorio remoto y publicación~~: completada
+  ([004](../task/completed/004-repositorio-remoto.md)).
 
 ## Etapa 2: propuesta
 

@@ -1,8 +1,10 @@
 # Software Factory
 
+[![Tests](https://github.com/LeannDev/software-factoryx/actions/workflows/tests.yml/badge.svg)](https://github.com/LeannDev/software-factoryx/actions/workflows/tests.yml)
 ![Versión](https://img.shields.io/badge/versión-0.1.0-blue)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-orange)
-![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933)
+![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522-339933)
+[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-yellow)](LICENSE)
 ![Etapa](https://img.shields.io/badge/etapa_1-INPUT_→_MAIN-success)
 
 Plugin de [Claude Code](https://claude.com/claude-code) que convierte un
@@ -87,7 +89,7 @@ El diagrama completo, con la máquina de estados, está en
 | Herramienta | Para qué | Verificar |
 |---|---|---|
 | [Claude Code](https://claude.com/claude-code) | Orquestador y agentes | `claude --version` |
-| Node.js 20 o superior (probado con 24) | Scripts de la factory | `node --version` |
+| Node.js 22 o superior (CI con 22 y 24) | Scripts de la factory | `node --version` |
 | Git | Estado, ramas e integración | `git --version` |
 | [Codex CLI](https://github.com/openai/codex) | REVIEWER | `codex --version` |
 | `codex-plugin-cc` | Integración de Codex con Claude Code | `/codex:setup` dentro de Claude |
@@ -105,7 +107,7 @@ Según el proyecto objetivo:
 1. **Clonar el plugin**
 
    ```bash
-   git clone <url-del-repositorio> ~/software-factory
+   git clone https://github.com/LeannDev/software-factoryx.git ~/software-factory
    ```
 
 2. **Verificar que la suite pase**
@@ -200,6 +202,9 @@ software-factory/
 node --test --test-concurrency=8 "tests/**/*.test.mjs"
 ```
 
+GitHub Actions ejecuta la suite con Node 22 y 24 en cada pull request
+y en cada push a `main` ([tests.yml](.github/workflows/tests.yml)).
+
 Los tests recorren el flujo real con informes de ejemplo y ejecutables
 falsos (`codex`, `python`, Playwright). Los fixtures de navegador también
 se prueban con herramientas reales si se indica dónde están. Detalles,
@@ -224,11 +229,11 @@ convenciones y cómo agregar una etapa o un perfil en
 - [x] Perfiles por stack: Node, Python y Django
 - [x] Suite de navegador con Playwright y axe-core
 - [ ] Corridas reales completas sobre Django y con navegador
-- [ ] Repositorio remoto y licencia
+- [x] Repositorio público, CI y licencia MIT
 - [ ] Etapa 2: CI/CD y STAGING
 
 Detalle en [docs/roadmap/roadmap.md](docs/roadmap/roadmap.md).
 
 ## Licencia
 
-Pendiente de definir.
+[MIT](LICENSE).
