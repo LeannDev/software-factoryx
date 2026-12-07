@@ -182,7 +182,7 @@ test("QA: un criterio sin evaluar bloquea y no es corregible", t => {
   assert.deepEqual(result.json.result.missing_criteria, ["CA2"]);
 
   const stop = repo.run("remediation.mjs", [repo.taskId]);
-  assert.equal(stop.json.decision, "STOP");
+  assert.equal(stop.json.decision, "ESCALATE");
   assert.ok(stop.json.reasons.includes("Evaluacion incompleta: faltan criterios."));
 });
 

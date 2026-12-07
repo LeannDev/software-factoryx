@@ -22,9 +22,11 @@ import {
 import {
   REMEDIABLE_STAGES,
   STAGE_RESULT,
+  attemptCount,
   isValidBlockedResult,
   isValidRemediationPolicy
 } from "./lib/remediation.mjs";
+import { isValidRiskPolicy } from "./lib/risk.mjs";
 
 const transitions = {
   "INPUT:pending": [
@@ -52,7 +54,8 @@ const transitions = {
   ],
   // Autocorreccion: solo la autoriza remediation.mjs.
   "CODE:blocked": [
-    "CODE:running"
+    "CODE:running",
+    "RISK_ASSESSOR:running"
   ],
   "CODE:pending": [
     "SECURITY:running"
@@ -63,7 +66,8 @@ const transitions = {
     "SECURITY:failed"
   ],
   "SECURITY:blocked": [
-    "CODE:running"
+    "CODE:running",
+    "RISK_ASSESSOR:running"
   ],
   "SECURITY:pending": [
     "UI_UX:running"
@@ -74,7 +78,8 @@ const transitions = {
     "UI_UX:failed"
   ],
   "UI_UX:blocked": [
-    "CODE:running"
+    "CODE:running",
+    "RISK_ASSESSOR:running"
   ],
   "UI_UX:pending": [
     "QA:running"
@@ -85,7 +90,8 @@ const transitions = {
     "QA:failed"
   ],
   "QA:blocked": [
-    "CODE:running"
+    "CODE:running",
+    "RISK_ASSESSOR:running"
   ],
   "QA:pending": [
     "REVIEWER:running"
@@ -96,7 +102,31 @@ const transitions = {
     "REVIEWER:failed"
   ],
   "REVIEWER:blocked": [
+    "CODE:running",
+    "RISK_ASSESSOR:running"
+  ],
+  "REVIEWER:pending": [
+    "RISK_ASSESSOR:running"
+  ],
+  "RISK_ASSESSOR:running": [
+    "RISK_ASSESSOR:pending",
+    "RISK_ASSESSOR:awaiting_approval",
+    "RISK_ASSESSOR:failed"
+  ],
+  // Decision humana registrada por decide.mjs. CODE:running es la
+  // devolucion con indicaciones.
+  "RISK_ASSESSOR:awaiting_approval": [
+    "RISK_ASSESSOR:pending",
+    "RISK_ASSESSOR:rejected",
     "CODE:running"
+  ],
+  "RISK_ASSESSOR:pending": [
+    "MAIN:running"
+  ],
+  "MAIN:running": [
+    "MAIN:pending",
+    "MAIN:blocked",
+    "MAIN:failed"
   ]
 };
 
@@ -250,8 +280,13 @@ try {
     }
 
     if (newStatus === "running") {
-      if (task.status === "blocked") {
-        // Correccion autorizada por remediation.mjs.
+      if (
+        task.status === "blocked" ||
+        task.stage === "RISK_ASSESSOR"
+      ) {
+        // Correccion autorizada por remediation.mjs, o devolucion
+        // humana registrada por decide.mjs.
+        const humanReturn = task.stage === "RISK_ASSESSOR";
         const remediationPolicy = readJson(
           policyFile("remediation.json")
         );
@@ -264,22 +299,27 @@ try {
           path.join(taskDir, "fix-plan.json")
         );
 
+        const attempts = attemptCount(remediation);
+
         if (
           !isValidRemediationPolicy(remediationPolicy) ||
-          !REMEDIABLE_STAGES.includes(task.stage) ||
+          (!REMEDIABLE_STAGES.includes(task.stage) && !humanReturn) ||
           remediation.schema_version !== 2 ||
           remediation.task_id !== taskId ||
           remediation.status !== "authorized" ||
           !Number.isInteger(remediation.retries_used) ||
-          remediation.retries_used < 1 ||
+          remediation.retries_used < 0 ||
           remediation.retries_used >
             remediationPolicy.max_retries ||
+          attempts < 1 ||
+          attempts !== (task.attempt ?? 0) + 1 ||
+          remediation.history?.length !== attempts ||
           remediation.history?.at(-1)?.source_stage !==
             task.stage ||
           fixPlan.schema_version !== 2 ||
           fixPlan.task_id !== taskId ||
           fixPlan.source_stage !== task.stage ||
-          fixPlan.attempt !== remediation.retries_used ||
+          fixPlan.attempt !== attempts ||
           fixPlan.previous_fingerprint !==
           remediation.previous_fingerprint
         ) {
@@ -288,23 +328,36 @@ try {
           );
         }
 
-        const previousAttempt = String(
-          remediation.retries_used - 1
-        ).padStart(3, "0");
-
-        const archivedResult = readJson(
-          path.join(
-            taskDir,
-            "attempts",
-            previousAttempt,
-            STAGE_RESULT[task.stage]
-          )
+        const previousAttempt = String(attempts - 1).padStart(3, "0");
+        const archived = name => readJson(
+          path.join(taskDir, "attempts", previousAttempt, name)
         );
 
-        if (
+        if (humanReturn) {
+          const riskPolicy = readJson(policyFile("risk.json"));
+          const risk = archived("risk.json");
+          const decision = archived("decision.json");
+
+          if (
+            !isValidRiskPolicy(riskPolicy) ||
+            remediation.human_returns < 1 ||
+            remediation.human_returns > riskPolicy.max_human_returns ||
+            risk.task_id !== taskId ||
+            risk.level !== "HIGH" ||
+            risk.fingerprint !== remediation.previous_fingerprint ||
+            decision.task_id !== taskId ||
+            decision.decision !== "RETURN" ||
+            decision.fingerprint !== remediation.previous_fingerprint
+          ) {
+            throw new Error(
+              "No existe una devolucion humana valida."
+            );
+          }
+
+        } else if (
           !isValidBlockedResult(
             task.stage,
-            archivedResult,
+            archived(STAGE_RESULT[task.stage]),
             taskId,
             remediation.previous_fingerprint
           )
@@ -314,7 +367,7 @@ try {
           );
         }
 
-        task.attempt = remediation.retries_used;
+        task.attempt = attempts;
 
       } else {
         const changes = git(["status", "--porcelain"], projectRoot);
@@ -565,6 +618,93 @@ try {
           "REVIEWER no ha superado las validaciones."
         );
       }
+    }
+  }
+
+  if (newStage === "RISK_ASSESSOR" && newStatus === "running") {
+    if (task.status === "blocked") {
+      // Escalacion: remediation.mjs determino que no es corregible
+      // automaticamente.
+      const escalation = readJson(path.join(taskDir, "escalation.json"));
+
+      if (
+        escalation.task_id !== taskId ||
+        escalation.decision !== "ESCALATE" ||
+        escalation.attempt !== (task.attempt ?? 0) ||
+        escalation.source_stage !== task.stage
+      ) {
+        throw new Error("Escalacion invalida.");
+      }
+    }
+  }
+
+  if (
+    newStage === "RISK_ASSESSOR" &&
+    ["pending", "awaiting_approval", "rejected"].includes(newStatus)
+  ) {
+    const risk = readJson(path.join(taskDir, "risk.json"));
+    const attempt = task.attempt ?? 0;
+
+    if (risk.task_id !== taskId || risk.attempt !== attempt) {
+      throw new Error("Resultado de RISK_ASSESSOR invalido.");
+    }
+
+    const decisionFile = path.join(taskDir, "decision.json");
+    const decision = fs.existsSync(decisionFile)
+      ? readJson(decisionFile)
+      : null;
+
+    const validDecision = expected =>
+      decision?.task_id === taskId &&
+      decision.attempt === attempt &&
+      decision.decision === expected &&
+      decision.fingerprint === risk.fingerprint;
+
+    const valid = {
+      awaiting_approval: risk.level === "HIGH",
+      pending: task.status === "running"
+        ? risk.level === "LOW"
+        : risk.level === "HIGH" &&
+          risk.approvable === true &&
+          validDecision("APPROVE"),
+      rejected: risk.level === "HIGH" && validDecision("REJECT")
+    }[newStatus];
+
+    if (!valid) {
+      throw new Error("La decision de riesgo no es valida.");
+    }
+  }
+
+  if (newStage === "MAIN" && newStatus === "running") {
+    const risk = readJson(path.join(taskDir, "risk.json"));
+    const current = createSnapshot(projectRoot);
+
+    if (
+      risk.task_id !== taskId ||
+      risk.attempt !== (task.attempt ?? 0) ||
+      current.branch !== task.branch ||
+      current.head !== task.base_commit ||
+      // Si main avanzo, MAIN termina bloqueado sin integrar.
+      (
+        current.main === task.base_commit &&
+        current.fingerprint !== risk.fingerprint
+      )
+    ) {
+      throw new Error("El entorno de MAIN no es valido.");
+    }
+  }
+
+  if (newStage === "MAIN" && ["pending", "blocked"].includes(newStatus)) {
+    const result = readJson(path.join(taskDir, "main.json"));
+
+    const valid = newStatus === "blocked"
+      ? result.outcome === "blocked"
+      : result.outcome === "merged" &&
+        git(["rev-parse", "main"], projectRoot) === result.commit &&
+        git(["rev-parse", task.branch], projectRoot) === result.commit;
+
+    if (result.task_id !== taskId || !valid) {
+      throw new Error("El resultado de MAIN no es valido.");
     }
   }
 

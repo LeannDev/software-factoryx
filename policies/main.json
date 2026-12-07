@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "merge_strategy": "ff-only",
+  "allow_push": false,
+  "require_main_unchanged": true,
+  "commit_title_max_length": 72,
+  "commit_trailer": "Software-Factory-Task"
+}

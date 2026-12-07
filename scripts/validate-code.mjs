@@ -16,7 +16,10 @@ import {
   taskDirectory,
   writeJson
 } from "./lib/common.mjs";
-import { NEW_TEST_FILE_PATTERN } from "./lib/remediation.mjs";
+import {
+  NEW_TEST_FILE_PATTERN,
+  attemptCount
+} from "./lib/remediation.mjs";
 
 try {
   const taskId = process.argv[2];
@@ -189,7 +192,7 @@ try {
       fixPlan.attempt !== task.attempt ||
       remediation.task_id !== taskId ||
       remediation.status !== "in_progress" ||
-      remediation.retries_used !== task.attempt ||
+      attemptCount(remediation) !== task.attempt ||
       fixPlan.previous_fingerprint !==
       remediation.previous_fingerprint ||
       !Array.isArray(fixPlan.allowed_files)
@@ -218,7 +221,13 @@ try {
         item.status === "??" &&
         NEW_TEST_FILE_PATTERN.test(item.file);
 
-      if (!allowedFiles.has(item.file) && !newTestFile) {
+      // Devolucion humana: puede requerir archivos nuevos. Siguen
+      // sujetos a los prefijos y limites de policies/code.json.
+      const newFile =
+        fixPlan.allow_new_files === true &&
+        item.status === "??";
+
+      if (!allowedFiles.has(item.file) && !newTestFile && !newFile) {
         violations.push(
           `Archivo fuera de la correccion autorizada: ${item.file}`
         );

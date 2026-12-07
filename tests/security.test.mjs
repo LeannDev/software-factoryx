@@ -200,7 +200,7 @@ test("remediation: un hallazgo CRITICAL requiere revision humana", t => {
   const result = repo.run("remediation.mjs", [repo.taskId]);
 
   assert.equal(result.status, 1);
-  assert.equal(result.json.decision, "STOP");
+  assert.equal(result.json.decision, "ESCALATE");
   assert.ok(result.json.reasons.includes("Requiere revision humana: SEC-001"));
   assert.equal(repo.state(), "SECURITY:blocked");
 });
@@ -210,7 +210,7 @@ test("remediation: hallazgos fuera de los archivos modificados detienen", t => {
   securityBlocked(repo, securityFinding({ file: "README.md" }));
   const result = repo.run("remediation.mjs", [repo.taskId]);
 
-  assert.equal(result.json.decision, "STOP");
+  assert.equal(result.json.decision, "ESCALATE");
 });
 
 test("remediation: exige una etapa bloqueada", t => {
@@ -291,7 +291,7 @@ test("remediation: se detiene al agotar el limite de reintentos", t => {
 
   const result = repo.run("remediation.mjs", [repo.taskId]);
 
-  assert.equal(result.json.decision, "STOP");
+  assert.equal(result.json.decision, "ESCALATE");
   assert.deepEqual(result.json.reasons, ["Limite de reintentos alcanzado."]);
   assert.equal(result.json.retries_used, 3);
 });

@@ -117,8 +117,16 @@ Cuando recibas un archivo fix-plan.json,
 debes trabajar en modo de correccion.
 
 El campo source_stage indica que etapa bloqueo:
-CODE (pruebas propias), SECURITY, UI_UX, QA o
-REVIEWER (revision independiente con Codex).
+CODE (pruebas propias), SECURITY, UI_UX, QA,
+REVIEWER (revision independiente con Codex) o
+RISK_ASSESSOR (devolucion de una persona).
+
+Si source_stage es RISK_ASSESSOR, el campo
+human_instructions tiene las indicaciones de la
+persona que decide: seguirlas con prioridad sobre
+el plan original. En ese caso allow_new_files
+permite crear archivos nuevos dentro de los
+prefijos de la politica de CODE.
 
 En este modo:
 

@@ -41,8 +41,8 @@ Requisitos externos: Node.js, Git, Codex CLI (`codex`, usado por REVIEWER) y `co
 ### Flujo de etapas
 
 `skills/desarrollo/SKILL.md` es el orquestador: le indica a Claude ejecutar las etapas en orden estricto
-`INPUT → ARCHITECT → BUILDER → CODE → SECURITY → (autocorrección) → UI/UX → QA → REVIEWER → [RISK_ASSESSOR → MAIN]`.
-RISK_ASSESSOR y MAIN aún no están implementados; el flujo se detiene tras REVIEWER. `docs/software_factory_flow.jpg` muestra el diagrama.
+`INPUT → ARCHITECT → BUILDER → CODE → SECURITY → (autocorrección) → UI/UX → QA → REVIEWER → RISK_ASSESSOR → MAIN`.
+`docs/software_factory_flow.jpg` muestra el diagrama. Principio rector: la persona interviene solo en riesgo alto, dentro de RISK_ASSESSOR; todo bloqueo se corrige automáticamente o llega a RISK_ASSESSOR como decisión. CI/CD, STAGING y lo posterior no están implementados.
 
 Reparto de responsabilidades (principio central del diseño):
 
@@ -75,7 +75,10 @@ Además de la transición, `update-task.mjs` hace verificaciones cruzadas por et
 - `lib/common.mjs`: utilidades compartidas por todos los controladores (`assert`, `readJson`/`writeJson` exclusivo por defecto, `updateTask`, `markFailed`, `recordBuildResult` para `build.json`, `printResult`/`printFailure`, rutas del plugin y de la tarea). Usarlas en lugar de redefinirlas.
 
 - `init-task.mjs`: exige rama `main` y working tree limpio; genera `task_id` con formato `SF-YYYYMMDD-<12 hex>` (validado por regex en los demás scripts).
-- `prepare-builder.mjs`: crea la rama `factory/<task_id>` y `build.json`. Es el único lugar que crea ramas; ningún script hace commit ni merge.
+- `prepare-builder.mjs`: crea la rama `factory/<task_id>` y `build.json`. Es el único lugar que crea ramas; `main.mjs` es el único que hace commit y merge.
+- `risk-assessor.mjs` (F6): clasifica el riesgo de forma determinista con `policies/risk.json` (escalación, devolución humana, verificaciones manuales pendientes, hallazgos MEDIUM+ no bloqueantes, correcciones, tamaño, rutas sensibles). Entra desde `REVIEWER:pending` o desde `<etapa>:blocked` con `escalation.json` (lo escribe `remediation.mjs` cuando decide `ESCALATE`; los motivos técnicos siguen dando `STOP`). Riesgo bajo → `RISK_ASSESSOR:pending`; alto → `RISK_ASSESSOR:awaiting_approval` y `decision-request.md`. `approvable` solo es true si la implementación completó todas las auditorías.
+- `decide.mjs`: decisión humana `APROBAR | DEVOLVER | RECHAZAR`. Solo la ejecuta una persona (skill `decidir`, invocable solo por el usuario, y el hook `hooks/guard-decision.mjs`, que bloquea desde Bash `decide.mjs`/`decision.json` y las escrituras con herramientas sobre los registros de riesgo). `DEVOLVER` archiva el intento y vuelve a `CODE:running` con `fix-plan.json` (`source_stage: RISK_ASSESSOR`, `human_instructions`, `allow_new_files`); cuenta en `remediation.json.human_returns`, no en el presupuesto automático. `task.attempt = retries_used + human_returns` (`attemptCount`).
+- `main.mjs`: con `RISK_ASSESSOR:pending`, agrega uno por uno los archivos del snapshot, hace commit (trailer `Software-Factory-Task`) e integra con `merge --ff-only`. Si `main` avanzó, termina en `MAIN:blocked` sin integrar. Nunca hace push, rebase ni reset.
 - `remediation.mjs`: autocorrección con un adaptador por etapa de origen (CODE, SECURITY, UI_UX, QA, REVIEWER) que separa lo corregible (hallazgos, criterios `NOT_MET`, fallos de pruebas) de lo que detiene el flujo (integridad, auditoría incompleta, criterios sin evaluar, `CRITICAL` de SECURITY o REVIEWER, timeout). Detecta falta de progreso: cada entrada del historial guarda firmas estables de sus problemas (`problemSignature`), y si una reaparece tras una corrección se detiene (`stop_on_repeated_problem`). Presupuesto compartido por tarea según `policies/remediation.json` (v2). Archiva en `attempts/<nnn>/` los informes de la etapa de origen y de las anteriores, escribe `fix-plan.json` y `remediation.json`, e incrementa `task.attempt`. Tras cada corrección se repite todo desde SECURITY hasta REVIEWER; Codex no recibe los hallazgos anteriores. Las constantes compartidas están en `lib/remediation.mjs`.
 - `validate-code.mjs` / `finalize-code.mjs`: aplican `policies/code.json` (prefijos permitidos, sin borrados/symlinks/ejecutables, límites de cantidad y tamaño). En modo de corrección solo se pueden tocar los `allowed_files` del `fix-plan` y, si la política lo permite, crear `tests/**/*.test.*`. `finalize-code.mjs` además ejecuta las pruebas con el runner de QA y bloquea CODE si fallan, antes de las auditorías.
 - `lib/qa-runner.mjs`: ejecuta `node --check` y `node --test --test-reporter=tap` con entorno mínimo y sin shell; el perfil `node-native` es el único implementado. Devuelve `issues` tipados (`syntax_error`, `test_failed`, `missing_tests`, `timeout`, etc.) con extractos de la salida, que la autocorrección usa para decidir y para informar a CODE.
@@ -86,5 +89,5 @@ Además de la transición, `update-task.mjs` hace verificaciones cruzadas por et
 - Ejecutar procesos siempre con `execFileSync`/`spawnSync` y arrays de argumentos, `shell: false`; nunca interpolar en una shell.
 - Escribir archivos de estado nuevos con `flag: "wx"` cuando no deban sobrescribirse.
 - Las instrucciones de la skill y de los agentes son contratos estrictos (rutas de archivos, nombres de informes, decisiones): si se cambia un nombre de archivo o un campo en un script, actualizar también `skills/desarrollo/SKILL.md` y el agente afectado.
-- `hooks/` existe pero está vacío.
+- `hooks/hooks.json` registra el guardia de la decisión humana (PreToolUse sobre Bash y herramientas de escritura).
 - `docs/plan-mejoras.md` tiene el plan de mejoras en curso (fases F0–F5) y sus decisiones pendientes.

@@ -153,7 +153,8 @@ de Codex (REV-001) sobre una disyuntiva del objetivo, sin camino de vuelta.
 
 ## F6: RISK_ASSESSOR y MAIN
 
-Requiere diseño aprobado antes de implementar. Ideas acordadas:
+Estado: completada. Diseño aprobado con las recomendaciones D1 a D5 en
+`docs/diseno-f6.md`. Ideas originales:
 
 - RISK_ASSESSOR clasifica la tarea en riesgo bajo o alto de forma
   determinista, a partir de los informes: hallazgos no bloqueantes,

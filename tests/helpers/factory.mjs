@@ -36,6 +36,11 @@ function baseEnv(extra = {}) {
     GIT_COMMITTER_NAME: "Factory Test",
     GIT_COMMITTER_EMAIL: "factory@test.invalid",
     GIT_CONFIG_NOSYSTEM: "1",
+    // MAIN hace commits reales: sin firma, aunque la configuracion
+    // global del usuario la active.
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "commit.gpgsign",
+    GIT_CONFIG_VALUE_0: "false",
     ...extra
   };
 }
@@ -459,6 +464,26 @@ export class FactoryRepo {
 
     if (result.status !== 0) {
       throw new Error(`QA no aprobo:\n${result.stdout}${result.stderr}`);
+    }
+
+    return result.json;
+  }
+
+  // Ejecuta REVIEWER con un Codex falso que informa los hallazgos dados.
+  runReviewer(t, findings = []) {
+    const codex = createFakeCodex({
+      report: reviewerReport(this.changedFiles(), { findings })
+    });
+    t.after(() => codex.cleanup());
+    return this.run("reviewer.mjs", [this.taskId], { env: codex.env });
+  }
+
+  toReviewerPending(t, options) {
+    this.toQaPending(options);
+    const result = this.runReviewer(t);
+
+    if (result.status !== 0) {
+      throw new Error(`REVIEWER no aprobo:\n${result.stdout}${result.stderr}`);
     }
 
     return result.json;

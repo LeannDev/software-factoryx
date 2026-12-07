@@ -173,7 +173,7 @@ test("CODE -> CODE: no puede crear otros archivos nuevos", t => {
   );
 });
 
-test("CODE -> STOP: un informe BLOCKED no es corregible", t => {
+test("CODE -> ESCALATE: un informe BLOCKED no es corregible", t => {
   const repo = useRepo(t);
   repo.toBuilderPending();
   repo.ok("update-task.mjs", [repo.taskId, "CODE", "running"]);
@@ -186,12 +186,12 @@ test("CODE -> STOP: un informe BLOCKED no es corregible", t => {
 
   const result = remediate(repo);
 
-  assert.equal(result.json.decision, "STOP");
+  assert.equal(result.json.decision, "ESCALATE");
   assert.ok(result.json.reasons.includes("CODE informo BLOCKED."));
   assert.equal(repo.state(), "CODE:blocked");
 });
 
-test("CODE -> STOP: las violaciones de politica no son corregibles", t => {
+test("CODE -> ESCALATE: las violaciones de politica no son corregibles", t => {
   const repo = useRepo(t);
   repo.toBuilderPending();
   repo.ok("update-task.mjs", [repo.taskId, "CODE", "running"]);
@@ -202,7 +202,7 @@ test("CODE -> STOP: las violaciones de politica no son corregibles", t => {
 
   const result = remediate(repo);
 
-  assert.equal(result.json.decision, "STOP");
+  assert.equal(result.json.decision, "ESCALATE");
   assert.ok(result.json.reasons.includes("Violaciones de la politica de archivos."));
 });
 
@@ -370,7 +370,7 @@ test("el presupuesto de 3 reintentos es compartido entre etapas", t => {
   }));
   const result = remediate(repo);
 
-  assert.equal(result.json.decision, "STOP");
+  assert.equal(result.json.decision, "ESCALATE");
   assert.ok(result.json.reasons.includes("Limite de reintentos alcanzado."));
   assert.equal(result.json.retries_used, 3);
 
@@ -486,19 +486,19 @@ test("REVIEWER -> CODE: normaliza rutas absolutas en los hallazgos", t => {
   );
 });
 
-test("REVIEWER -> STOP: un hallazgo CRITICAL requiere revision humana", t => {
+test("REVIEWER -> ESCALATE: un hallazgo CRITICAL requiere revision humana", t => {
   const repo = useRepo(t);
   repo.toQaPending();
   reviewerBlocked(t, repo, [reviewFinding({ severity: "CRITICAL" })]);
 
   const result = remediate(repo);
 
-  assert.equal(result.json.decision, "STOP");
+  assert.equal(result.json.decision, "ESCALATE");
   assert.ok(result.json.reasons.includes("Requiere revision humana: REV-001"));
   assert.equal(repo.state(), "REVIEWER:blocked");
 });
 
-test("REVIEWER -> STOP: un hallazgo repetido tras la correccion no se reintenta", t => {
+test("REVIEWER -> ESCALATE: un hallazgo repetido tras la correccion no se reintenta", t => {
   const repo = useRepo(t);
   repo.toQaPending();
   reviewerBlocked(t, repo, [reviewFinding()]);
@@ -513,7 +513,7 @@ test("REVIEWER -> STOP: un hallazgo repetido tras la correccion no se reintenta"
 
   const result = remediate(repo);
 
-  assert.equal(result.json.decision, "STOP");
+  assert.equal(result.json.decision, "ESCALATE");
   assert.ok(result.json.reasons.includes(
     "Problema repetido tras una correccion: " +
     "finding:REVIEWER:src/sum.mjs:CORRECTNESS"
@@ -555,7 +555,7 @@ test("un fallo de prueba repetido tras la correccion detiene el flujo", t => {
 
   const result = remediate(repo);
 
-  assert.equal(result.json.decision, "STOP");
+  assert.equal(result.json.decision, "ESCALATE");
   assert.ok(
     result.json.reasons.some(reason =>
       reason.startsWith("Problema repetido tras una correccion: test:test_failed:")

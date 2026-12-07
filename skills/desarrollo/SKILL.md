@@ -42,8 +42,8 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 - UI/UX
 - QA
 - REVIEWER
-
-No ejecutar etapas que aun no esten implementadas.
+- RISK_ASSESSOR
+- MAIN
 
 ## Etapa 1 - INPUT
 
@@ -429,14 +429,25 @@ Ejecutar:
 
 Interpretar el resultado JSON.
 
+Si la decision es ESCALATE:
+
+- El bloqueo no es corregible automaticamente
+  (revision humana, problema repetido, limite de
+  reintentos, disyuntiva de CODE, etc.).
+- Informar la etapa de origen y los motivos.
+- Si algun motivo es "Problema repetido tras una
+  correccion", informar que la correccion no
+  progreso.
+- No volver a ejecutar CODE.
+- Continuar a la Etapa 9 - RISK_ASSESSOR.
+
 Si la decision es STOP:
 
+- El motivo es tecnico (integridad o entorno Git):
+  los informes no coinciden con el codigo.
 - Informar la etapa de origen.
 - Informar los motivos.
 - Informar los intentos utilizados.
-- Si algun motivo es "Problema repetido tras una
-  correccion", informar que la correccion no
-  progreso y que requiere una decision humana.
 - No volver a ejecutar CODE.
 - Detener el flujo.
 
@@ -471,6 +482,8 @@ Proporcionar:
 - Ruta absoluta de build.json.
 - Ruta absoluta de fix-plan.json.
 - Etapa de origen del bloqueo.
+- Si la etapa de origen es RISK_ASSESSOR, las
+  indicaciones humanas (human_instructions).
 - Politica de CODE.
 - Numero de intento.
 
@@ -533,7 +546,8 @@ Si cualquiera de esas etapas vuelve a bloquear:
 - Consultar siempre el controlador.
 - Nunca aumentar manualmente el limite de intentos.
 
-Si el controlador determina STOP o ERROR,
+Si el controlador determina ESCALATE, continuar
+a RISK_ASSESSOR. Si determina STOP o ERROR,
 detener todo el flujo.
 
 No ejecutar una etapa hasta que la anterior
@@ -822,8 +836,7 @@ Interpretar el resultado JSON.
 Si devuelve PASS:
 
 - Verificar REVIEWER/pending.
-- Informar resultados.
-- Detener el flujo antes de RISK_ASSESSOR.
+- Continuar automaticamente a RISK_ASSESSOR.
 
 Si devuelve BLOCK:
 
@@ -855,7 +868,102 @@ No eliminar hallazgos.
 No modificar politicas.
 No reintentar REVIEWER sin una correccion
 autorizada.
-No avanzar a RISK_ASSESSOR.
+
+## Etapa 9 - RISK_ASSESSOR
+
+### Condiciones de entrada
+
+Continuar solamente si:
+
+- La tarea esta en REVIEWER/pending, o
+- remediation.mjs devolvio ESCALATE y la tarea
+  sigue bloqueada en la etapa de origen.
+
+### Ejecucion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/risk-assessor.mjs" "<task_id>"
+
+El controlador clasifica el riesgo de forma
+determinista segun policies/risk.json. No
+invocar un agente para evaluar el riesgo.
+
+### Evaluacion
+
+Si devuelve AUTO_APPROVED (riesgo bajo):
+
+- Verificar RISK_ASSESSOR/pending.
+- Informar los resultados.
+- Continuar automaticamente a MAIN.
+
+Si devuelve HUMAN_APPROVAL_REQUIRED (riesgo alto):
+
+- Verificar RISK_ASSESSOR/awaiting_approval.
+- Mostrar el contenido de decision-request.md.
+- Informar que la decision la toma una persona
+  con el comando /software-factory:decidir <task_id>.
+- Detener el flujo.
+
+Si devuelve ERROR:
+
+- Informar el error.
+- Detener el flujo.
+
+### Restricciones
+
+- No ejecutar decide.mjs: la decision es
+  exclusivamente humana.
+- No escribir ni modificar risk.json,
+  decision.json, escalation.json,
+  decision-request.md ni main.json.
+- No sugerir que la tarea esta aprobada
+  mientras espere una decision.
+
+## Etapa 10 - MAIN
+
+### Condiciones de entrada
+
+Continuar solamente si la tarea esta en
+RISK_ASSESSOR/pending (riesgo bajo, o aprobada
+por una persona con decide.mjs).
+
+### Ejecucion
+
+Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/main.mjs" "<task_id>"
+
+El controlador hace el commit con los archivos
+auditados y lo integra en main con
+merge --ff-only. No hace push.
+
+### Evaluacion
+
+Si devuelve MERGED:
+
+- Verificar MAIN/pending.
+- Informar el commit, el titulo y los archivos.
+- Finalizar el flujo.
+
+Si devuelve BLOCK:
+
+- main avanzo desde el inicio de la tarea.
+- Informar que hay que relanzar el objetivo
+  sobre el main actual.
+- Detener el flujo.
+
+Si devuelve ERROR:
+
+- Informar el error.
+- No intentar reparar el repositorio.
+- Detener el flujo.
+
+### Restricciones
+
+- No ejecutar git commit, git merge, git push,
+  git rebase ni git reset directamente.
+- No integrar si MAIN no lo hizo.
 
 ## Resultado final
 
@@ -925,10 +1033,13 @@ Informar:
 - Limitaciones de la revision.
 - Errores del proveedor, si existen.
 
-No declarar la tarea aprobada para MAIN.
-
-RISK_ASSESSOR todavia debe evaluar
-la implementacion.
+- Resultado de RISK_ASSESSOR: nivel de riesgo
+  y factores.
+- Si espera una decision: ruta de
+  decision-request.md y el comando
+  /software-factory:decidir <task_id>.
+- Resultado de MAIN: commit integrado, o motivo
+  por el que no se integro.
 
 ## Restricciones
 
@@ -936,8 +1047,11 @@ la implementacion.
 - Delegar la implementacion exclusivamente a CODE.
 - Delegar la auditoria exclusivamente a SECURITY.
 - No crear ramas fuera de prepare-builder.mjs.
-- No ejecutar commits.
-- No realizar merges.
+- No ejecutar commits ni merges directamente:
+  solo mediante main.mjs.
+- No hacer push.
+- No ejecutar decide.mjs ni tomar decisiones
+  de riesgo.
 - Invocar Codex exclusivamente mediante
   scripts/reviewer.mjs durante REVIEWER.
 - No sustituir Codex por un agente Claude.
@@ -973,8 +1087,6 @@ la implementacion.
 - No sobrescribir informes archivados.
 - No continuar ante errores de integridad.
 
-Finalizar despues de REVIEWER o detectar
+Finalizar despues de MAIN, al quedar la tarea
+esperando una decision humana, o al detectar
 un bloqueo o error.
-
-RISK_ASSESSOR y MAIN todavia
-no estan implementados.

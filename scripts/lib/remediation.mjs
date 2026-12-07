@@ -142,3 +142,34 @@ export function problemSignature(type, stage, item) {
 
   return `test:${item.kind}:${item.file ?? ""}:${name}`;
 }
+
+/**
+ * Intentos de correccion de la tarea: automaticos (retries_used) mas
+ * devoluciones humanas desde RISK_ASSESSOR (human_returns). Es el valor
+ * de task.attempt y el numero de entradas del historial.
+ *
+ * @param {any} remediation Contenido de remediation.json.
+ * @returns {number}
+ */
+export function attemptCount(remediation) {
+  return (remediation?.retries_used ?? 0) + (remediation?.human_returns ?? 0);
+}
+
+/**
+ * Motivos de detencion tecnicos: los informes no coinciden con el codigo
+ * o con el entorno, asi que una persona no puede decidir con ellos. El
+ * resto de los motivos se escala a RISK_ASSESSOR.
+ */
+const TECHNICAL_REASONS = [
+  "Error de integridad.",
+  "El entorno Git fue modificado.",
+  "La tarea usa una version anterior de la autocorreccion."
+];
+
+/**
+ * @param {string} reason
+ * @returns {boolean}
+ */
+export function isTechnicalReason(reason) {
+  return TECHNICAL_REASONS.some(prefix => reason.startsWith(prefix));
+}

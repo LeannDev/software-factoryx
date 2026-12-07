@@ -1,8 +1,12 @@
 // Autocorreccion: decide si una etapa bloqueada puede devolver el
 // trabajo a CODE y, si corresponde, prepara la correccion.
 //
-// Decisiones: RETRY (CODE/running con fix-plan.json), STOP (no es
-// corregible o se agoto el presupuesto) o ERROR (fallo tecnico).
+// Decisiones:
+//   RETRY: CODE/running con fix-plan.json.
+//   ESCALATE: no es corregible automaticamente; escribe escalation.json
+//     y la tarea continua en RISK_ASSESSOR como riesgo alto (F6).
+//   STOP: motivo tecnico (integridad, entorno); la tarea termina.
+//   ERROR: fallo inesperado.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -15,6 +19,8 @@ import {
   REMEDIABLE_STAGES,
   STAGE_FILES,
   STAGE_RESULT,
+  attemptCount,
+  isTechnicalReason,
   isValidRemediationPolicy,
   problemSignature
 } from "./lib/remediation.mjs";
@@ -406,12 +412,12 @@ try {
     Number.isInteger(existing.retries_used) &&
     existing.retries_used >= 0 &&
     Array.isArray(existing.history) &&
-    existing.history.length === existing.retries_used,
+    existing.history.length === attemptCount(existing),
     "Historial de correcciones invalido."
   );
 
   assert(
-    (task.attempt ?? 0) === existing.retries_used,
+    (task.attempt ?? 0) === attemptCount(existing),
     "El contador de intentos no coincide."
   );
 
@@ -483,7 +489,9 @@ try {
 
   const uniqueReasons = [...new Set(reasons)];
 
-  if (uniqueReasons.length > 0) {
+  const technical = uniqueReasons.some(isTechnicalReason);
+
+  if (uniqueReasons.length > 0 && technical) {
     printResult({
       success: false,
       decision: "STOP",
@@ -496,19 +504,52 @@ try {
 
     process.exitCode = 1;
 
-  } else {
-    const nextAttempt = existing.retries_used + 1;
+  } else if (uniqueReasons.length > 0) {
+    // No es corregible automaticamente: decide una persona.
+    const escalationFile = path.join(taskDir, "escalation.json");
 
-    const previousAttempt = String(
-      existing.retries_used
-    ).padStart(3, "0");
+    writeJson(escalationFile, {
+      schema_version: 1,
+      task_id: taskId,
+      attempt: task.attempt ?? 0,
+      source_stage: sourceStage,
+      decision: "ESCALATE",
+      created_at: new Date().toISOString(),
+      fingerprint: current.fingerprint,
+      reasons: uniqueReasons,
+      findings: assessment.findings,
+      unmet_criteria: assessment.unmet_criteria,
+      test_failures: limitFeedback(
+        assessment.test_failures,
+        policy.max_feedback_bytes
+      )
+    }, { exclusive: false });
+
+    printResult({
+      success: false,
+      decision: "ESCALATE",
+      task_id: taskId,
+      source_stage: sourceStage,
+      retries_used: existing.retries_used,
+      max_retries: policy.max_retries,
+      reasons: uniqueReasons,
+      escalation_file: escalationFile
+    });
+
+    process.exitCode = 1;
+
+  } else {
+    const usedAttempts = attemptCount(existing);
+    const nextAttempt = usedAttempts + 1;
+
+    const previousAttempt = String(usedAttempts).padStart(3, "0");
 
     for (const name of [
       "code-report.json",
       "code-validation.json",
       "code.json",
       STAGE_RESULT[sourceStage],
-      ...(existing.retries_used > 0 ? ["fix-plan.json"] : [])
+      ...(usedAttempts > 0 ? ["fix-plan.json"] : [])
     ]) {
       assert(
         fs.existsSync(path.join(taskDir, name)),
@@ -528,7 +569,7 @@ try {
       }
     }
 
-    if (existing.retries_used > 0) {
+    if (usedAttempts > 0) {
       reports.push("fix-plan.json");
     }
 
@@ -604,7 +645,8 @@ try {
       schema_version: 2,
       task_id: taskId,
       status: "authorized",
-      retries_used: nextAttempt,
+      retries_used: existing.retries_used + 1,
+      human_returns: existing.human_returns ?? 0,
       max_retries: policy.max_retries,
       policy_sha256: sha256(remediationPolicyRaw),
       previous_fingerprint: current.fingerprint,
