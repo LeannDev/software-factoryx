@@ -37,6 +37,7 @@ import {
   updateTask,
   writeJson
 } from "./lib/common.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
 
 const taskId = process.argv[2];
 
@@ -349,6 +350,7 @@ try {
 
   const taskDir = taskDirectory(root, taskId);
   const task = readJson(path.join(taskDir, "task.json"));
+  const profile = loadTaskProfile(root, task);
 
   assert(
     task.task_id === taskId &&
@@ -592,6 +594,9 @@ try {
       original_plan: "plan.md",
       allowed_files: [...changedFiles].sort(),
       allow_new_test_files: policy.allow_new_test_files,
+      new_test_file_patterns: policy.allow_new_test_files
+        ? profile.tests.new_file_patterns
+        : [],
       findings: assessment.findings,
       unmet_criteria: assessment.unmet_criteria,
       test_failures: limitFeedback(
@@ -603,7 +608,8 @@ try {
         "Corregir todos los problemas indicados.",
         "Modificar solo los archivos autorizados.",
         policy.allow_new_test_files
-          ? "Solo se permite crear archivos nuevos de pruebas (tests/**/*.test.*)."
+          ? "Solo se permite crear archivos nuevos de pruebas " +
+            `(${profile.tests.new_file_patterns.join(", ")}).`
           : "No crear archivos nuevos.",
         "No ampliar el alcance.",
         "No eliminar, omitir ni debilitar pruebas para que pasen.",

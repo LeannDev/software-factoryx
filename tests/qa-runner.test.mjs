@@ -6,11 +6,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isValidQaPolicy, runQA } from "../scripts/lib/qa-runner.mjs";
+import { effectiveProfile, loadProfile } from "../scripts/lib/profile.mjs";
 import { PLUGIN_ROOT } from "./helpers/factory.mjs";
 
 const policy = JSON.parse(
   fs.readFileSync(path.join(PLUGIN_ROOT, "policies", "qa.json"), "utf8")
 );
+
+const nodeProfile = effectiveProfile(loadProfile("node").profile, null, "{node}");
 
 const SOURCE = "export function sum(a, b) {\n  return a + b;\n}\n";
 
@@ -42,7 +45,7 @@ function project(t, files) {
 
 function run(t, files, overrides = {}) {
   const { root, snapshot } = project(t, files);
-  return runQA(root, snapshot, { ...policy, ...overrides });
+  return runQA(root, snapshot, { ...policy, ...overrides }, nodeProfile);
 }
 
 const kinds = result => result.issues.map(issue => issue.kind);

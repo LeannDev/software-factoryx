@@ -27,9 +27,19 @@ Recibiras:
 - Ruta de task.json.
 - Ruta de plan.md.
 - Ruta de build.json.
+- Ruta de profile-summary.md (perfil del stack).
 - Rama de trabajo asignada.
 
-Debes leer los tres archivos antes de implementar.
+Debes leer los cuatro archivos antes de implementar.
+
+profile-summary.md define que rutas puedes
+modificar (las prohibidas tienen prioridad), cuales
+son sensibles y como se nombran y ejecutan las
+pruebas. Nunca modificar archivos de dependencias
+(package.json, requirements*.txt, pyproject.toml,
+lockfiles) ni factory.config.json: la factory no
+instala nada. Si el plan necesita una dependencia
+nueva, devolver BLOCKED explicandolo.
 
 ## Condiciones de entrada
 
@@ -98,18 +108,24 @@ determinista al finalizar CODE. Si alguna falla,
 la implementacion vuelve a ti en modo de correccion
 antes de las auditorias.
 
-Escribir pruebas que se puedan ejecutar con
-node --test sin dependencias externas:
+Escribir pruebas que se puedan ejecutar con el
+runner del perfil (seccion "Pruebas" de
+profile-summary.md), sin dependencias nuevas:
 
+- Seguir las indicaciones de prueba del perfil.
 - Preferir probar funciones puras importadas
-  directamente desde src/.
+  directamente desde el codigo fuente.
 - Evitar entornos simulados complejos (por ejemplo
   vm.Context o un DOM falso) cuando la logica pueda
   separarse del cableado de la interfaz.
 - Si se usa un vm.Context, recordar que los objetos
   creados alli pertenecen a otro realm: instanceof
   y las comprobaciones de "objeto plano" fallan.
-- No usar skip, todo ni pruebas vacias.
+- No usar skip, todo, xfail ni pruebas vacias:
+  un archivo de pruebas sin pruebas bloquea.
+- En Django, todo cambio de modelos necesita su
+  migracion en migrations/: la factory ejecuta
+  makemigrations --check.
 
 ## Modo de correccion
 
@@ -125,8 +141,8 @@ Si source_stage es RISK_ASSESSOR, el campo
 human_instructions tiene las indicaciones de la
 persona que decide: seguirlas con prioridad sobre
 el plan original. En ese caso allow_new_files
-permite crear archivos nuevos dentro de los
-prefijos de la politica de CODE.
+permite crear archivos nuevos dentro de las
+rutas permitidas del perfil (profile-summary.md).
 
 En este modo:
 
@@ -164,8 +180,9 @@ No ampliar el alcance del plan original.
 Modificar exclusivamente los archivos enumerados
 en allowed_files de fix-plan.json. Si
 allow_new_test_files es true, tambien puedes crear
-archivos nuevos de pruebas (tests/**/*.test.js,
-.mjs o .cjs), pero ningun otro archivo nuevo.
+archivos nuevos de pruebas que coincidan con
+new_test_file_patterns de fix-plan.json, pero
+ningun otro archivo nuevo.
 
 No eliminar, omitir ni debilitar pruebas para que
 pasen. Una prueba solo se corrige si la prueba

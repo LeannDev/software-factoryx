@@ -273,6 +273,11 @@ export class FactoryRepo {
     this.git(["init", "-q", "-b", "main"]);
     this.write(".gitignore", ".factory/\n");
     this.write("README.md", "# Proyecto de prueba\n");
+    // Marcador del perfil node (policies/profiles/node.json).
+    this.write(
+      "package.json",
+      JSON.stringify({ name: "proyecto-prueba", private: true }, null, 2) + "\n"
+    );
     this.git(["add", "."]);
     this.git([
       "-c", "commit.gpgsign=false",
@@ -291,6 +296,16 @@ export class FactoryRepo {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"]
     }).trim();
+  }
+
+  // Escribe archivos y los commitea en la rama actual.
+  commit(files, message = "proyecto") {
+    for (const [file, content] of Object.entries(files)) {
+      this.write(file, content);
+    }
+
+    this.git(["add", "."]);
+    this.git(["-c", "commit.gpgsign=false", "commit", "-q", "-m", message]);
   }
 
   path(...parts) {
@@ -524,6 +539,136 @@ export function createFakeCodex({ report, exitCode = 0 }) {
     env: { PATH: `${dir}${path.delimiter}${process.env.PATH}` },
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
   };
+}
+
+// ---- Perfil python: interprete falso -----------------------------
+
+export const PYTHON_FILES = {
+  "app/__init__.py": "",
+  "app/sum.py": "def sum_values(a, b):\n    return a + b\n",
+  "tests/test_sum.py":
+    "from app.sum import sum_values\n\n\ndef test_sum():\n    assert sum_values(2, 3) == 5\n"
+};
+
+export function pythonCodeReport(overrides = {}) {
+  return codeReport({
+    files_created: Object.keys(PYTHON_FILES),
+    tests_created: ["tests/test_sum.py"],
+    ...overrides
+  });
+}
+
+// Informe JUnit con el formato de pytest.
+export function junitXml(cases) {
+  const count = kind => cases.filter(item => item.kind === kind).length;
+  const body = cases.map(item => {
+    const open = `<testcase classname="${item.classname ?? "tests.test_sum"}" name="${item.name}">`;
+
+    if (item.kind === "failure") {
+      return `${open}<failure message="${item.message ?? "assert 1 == 2"}">detalle</failure></testcase>`;
+    }
+
+    if (item.kind === "error") {
+      return `${open}<error message="${item.message}">traza</error></testcase>`;
+    }
+
+    if (item.kind === "skipped") {
+      return `${open}<skipped message="${item.message ?? "omitida"}"/></testcase>`;
+    }
+
+    return `${open}</testcase>`;
+  }).join("");
+
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    "<testsuites>",
+    `<testsuite name="pytest" errors="${count("error")}" failures="${count("failure")}"`,
+    ` skipped="${count("skipped")}" tests="${cases.length}">`,
+    body,
+    "</testsuite></testsuites>"
+  ].join("");
+}
+
+// Crea un interprete python falso en <repo>/.venv/bin/python (ignorado
+// por Git). Responde a los comandos de los perfiles python segun
+// "config", que se puede cambiar durante la prueba con set().
+//   version_exit: codigo de "-m pytest --version".
+//   import_exit:  codigo de "-c import ...".
+//   junit:        informe a escribir en --junitxml (null: ninguno).
+//   pytest_exit:  codigo de la ejecucion de pruebas.
+//   checks:       { "<argumento>": { exit, stdout } } para chequeos unicos.
+// Un archivo con el texto SYNTAX_ERROR falla el chequeo de sintaxis.
+export function useFakePython(t, repo, config = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-python-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const configFile = path.join(dir, "config.json");
+  const logFile = path.join(dir, "calls.log");
+  const set = value => fs.writeFileSync(configFile, JSON.stringify({
+    version_exit: 0,
+    import_exit: 0,
+    junit: junitXml([{ name: "test_sum" }]),
+    pytest_exit: 0,
+    checks: {},
+    ...value
+  }));
+
+  set(config);
+
+  const script = [
+    `#!${process.execPath}`,
+    'const fs = require("node:fs");',
+    `const config = JSON.parse(fs.readFileSync(${JSON.stringify(configFile)}, "utf8"));`,
+    "const args = process.argv.slice(2);",
+    `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ args, cwd: process.cwd(), env: process.env }) + "\\n");`,
+    'if (args.includes("--version")) process.exit(config.version_exit);',
+    'const c = args.indexOf("-c");',
+    "if (c !== -1) {",
+    '  if (args[c + 1].includes("compile(")) {',
+    '    const source = fs.readFileSync(args[c + 2], "utf8");',
+    '    if (source.includes("SYNTAX_ERROR")) {',
+    '      process.stderr.write("SyntaxError: invalid syntax\\n");',
+    "      process.exit(1);",
+    "    }",
+    "    process.exit(0);",
+    "  }",
+    "  process.exit(config.import_exit);",
+    "}",
+    "for (const [arg, result] of Object.entries(config.checks)) {",
+    "  if (args.includes(arg)) {",
+    '    process.stdout.write(result.stdout ?? "");',
+    "    process.exit(result.exit);",
+    "  }",
+    "}",
+    'const report = args.find(arg => arg.startsWith("--junitxml="));',
+    "if (report && config.junit !== null) {",
+    '  fs.writeFileSync(report.slice("--junitxml=".length), config.junit);',
+    "}",
+    "process.exit(config.pytest_exit);",
+    ""
+  ].join("\n");
+
+  repo.write(".venv/bin/python", script);
+  fs.chmodSync(repo.path(".venv/bin/python"), 0o755);
+
+  return {
+    set,
+    calls: () => fs.existsSync(logFile)
+      ? fs.readFileSync(logFile, "utf8").trim().split("\n").map(line => JSON.parse(line))
+      : []
+  };
+}
+
+// Repositorio Python (perfil python-pytest) con el interprete falso.
+export function usePythonRepo(t, config, extraFiles = {}) {
+  const repo = useRepo(t);
+  repo.commit({
+    ".gitignore": ".factory/\n.venv/\n",
+    "pyproject.toml": "[project]\nname = \"demo\"\n",
+    ...extraFiles
+  });
+  const python = useFakePython(t, repo, config);
+  return { repo, python };
 }
 
 // Copia el plugin a un directorio temporal para probar otras

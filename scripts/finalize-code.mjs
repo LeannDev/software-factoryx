@@ -3,6 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createSnapshot } from "./lib/integrity.mjs";
 import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
 import {
   SCRIPTS_DIR,
   assert,
@@ -121,6 +122,8 @@ try {
 
   assert(isValidQaPolicy(qaPolicy), "Politica QA invalida.");
 
+  const profile = loadTaskProfile(root, task);
+
   let tests = {
     executed: false,
     passed: false,
@@ -146,7 +149,7 @@ try {
         }
       };
     } else {
-      const execution = runQA(root, before, qaPolicy);
+      const execution = runQA(root, before, qaPolicy, profile);
       const after = createSnapshot(root);
       const integrityPassed = after.fingerprint === before.fingerprint;
 

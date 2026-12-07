@@ -1,6 +1,8 @@
 // @ts-check
 // Definiciones compartidas de RISK_ASSESSOR, decide.mjs y MAIN (F6).
 
+export { globToRegExp } from "./glob.mjs";
+
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
 /** Archivos de RISK_ASSESSOR y de la decision humana. */
@@ -36,6 +38,7 @@ export function isValidRiskPolicy(policy) {
     high.escalated === true &&
     typeof high.human_returned === "boolean" &&
     typeof high.pending_manual_verification === "boolean" &&
+    typeof high.skipped_checks === "boolean" &&
     Array.isArray(high.finding_severities) &&
     high.finding_severities.every(
       (/** @type {string} */ item) => SEVERITIES.includes(item)
@@ -65,37 +68,4 @@ export function isValidMainPolicy(policy) {
     typeof policy.commit_trailer === "string" &&
     /^[A-Za-z][A-Za-z-]*$/.test(policy.commit_trailer)
   );
-}
-
-/**
- * Convierte un patron glob simple en una expresion regular.
- * Soporta "**" (cualquier cantidad de directorios), "*" y "?".
- *
- * @param {string} pattern
- * @returns {RegExp}
- */
-export function globToRegExp(pattern) {
-  let source = "";
-
-  for (let index = 0; index < pattern.length; index++) {
-    const char = pattern[index];
-
-    if (char === "*" && pattern[index + 1] === "*") {
-      if (pattern[index + 2] === "/") {
-        source += "(?:.*/)?";
-        index += 2;
-      } else {
-        source += ".*";
-        index += 1;
-      }
-    } else if (char === "*") {
-      source += "[^/]*";
-    } else if (char === "?") {
-      source += "[^/]";
-    } else {
-      source += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-    }
-  }
-
-  return new RegExp(`^${source}$`);
 }

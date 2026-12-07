@@ -37,6 +37,7 @@ import {
   updateTask,
   writeJson
 } from "./lib/common.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
 
 const taskId = process.argv[2];
 
@@ -199,6 +200,7 @@ try {
 
   const taskDir = taskDirectory(root, taskId);
   const task = readJson(path.join(taskDir, "task.json"));
+  const profile = loadTaskProfile(root, task);
   const attempt = task.attempt ?? 0;
 
   assert(
@@ -347,13 +349,22 @@ try {
     add("changed_lines", `Modifica ${lines} lineas (limite: ${high.max_changed_lines}).`);
   }
 
-  const patterns = high.sensitive_paths.map(globToRegExp);
+  // Rutas sensibles de la politica, del perfil y del override.
+  const patterns = [...high.sensitive_paths, ...profile.paths.sensitive]
+    .map(globToRegExp);
   const sensitive = changedFiles.filter(file =>
     patterns.some(pattern => pattern.test(file))
   );
 
   if (sensitive.length > 0) {
     add("sensitive_paths", `Toca rutas sensibles: ${sensitive.join(", ")}.`);
+  }
+
+  if (high.skipped_checks && profile.skip_checks.length > 0) {
+    add(
+      "skipped_checks",
+      `factory.config.json omite chequeos del perfil: ${profile.skip_checks.join(", ")}.`
+    );
   }
 
   const ux = reports.UI_UX;

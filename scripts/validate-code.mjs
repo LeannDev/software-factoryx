@@ -16,10 +16,12 @@ import {
   taskDirectory,
   writeJson
 } from "./lib/common.mjs";
+import { attemptCount } from "./lib/remediation.mjs";
 import {
-  NEW_TEST_FILE_PATTERN,
-  attemptCount
-} from "./lib/remediation.mjs";
+  allowedPathMatcher,
+  loadTaskProfile,
+  newTestFileMatcher
+} from "./lib/profile.mjs";
 
 try {
   const taskId = process.argv[2];
@@ -27,6 +29,10 @@ try {
   assertTaskId(taskId);
 
   const policy = readJson(policyFile("code.json"));
+
+  if (policy.schema_version !== 2) {
+    throw new Error("Politica CODE invalida.");
+  }
 
   const root = projectRoot();
 
@@ -44,6 +50,11 @@ try {
   ) {
     throw new Error("La tarea no esta en CODE/running.");
   }
+
+  // Las rutas permitidas y los archivos de pruebas vienen del perfil.
+  const profile = loadTaskProfile(root, task);
+  const isAllowedPath = allowedPathMatcher(profile);
+  const isNewTestFile = newTestFileMatcher(profile);
 
   const violations = [];
   const changedFiles = [];
@@ -81,11 +92,7 @@ try {
 
     changedFiles.push({ status, file });
 
-    if (
-      !policy.allowed_prefixes.some(
-        prefix => file.startsWith(prefix)
-      )
-    ) {
+    if (!isAllowedPath(file)) {
       violations.push(
         `Archivo fuera del alcance: ${file}`
       );
@@ -219,10 +226,10 @@ try {
       const newTestFile =
         fixPlan.allow_new_test_files === true &&
         item.status === "??" &&
-        NEW_TEST_FILE_PATTERN.test(item.file);
+        isNewTestFile(item.file);
 
       // Devolucion humana: puede requerir archivos nuevos. Siguen
-      // sujetos a los prefijos y limites de policies/code.json.
+      // sujetos a las rutas del perfil y a los limites de policies/code.json.
       const newFile =
         fixPlan.allow_new_files === true &&
         item.status === "??";

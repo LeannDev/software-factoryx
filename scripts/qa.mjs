@@ -6,6 +6,7 @@ import {
   normalizeReviewedFiles
 } from "./lib/integrity.mjs";
 import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
 import {
   parseAcceptanceCriteria,
   parseSections
@@ -103,6 +104,8 @@ try {
     isValidQaPolicy(policy),
     "Politica QA invalida."
   );
+
+  const profile = loadTaskProfile(root, task);
 
   assert(
     code.task_id === taskId &&
@@ -225,7 +228,8 @@ try {
     const execution = runQA(
       root,
       current,
-      policy
+      policy,
+      profile
     );
 
     const after = createSnapshot(root);

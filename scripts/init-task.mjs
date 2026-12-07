@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { git } from "./lib/integrity.mjs";
@@ -10,6 +11,7 @@ import {
   taskDirectory,
   writeJson
 } from "./lib/common.mjs";
+import { prepareProfile, profileSummary } from "./lib/profile.mjs";
 
 try {
   const objective = process.argv.slice(2).join(" ").trim();
@@ -31,6 +33,17 @@ try {
     throw new Error("El repositorio contiene cambios pendientes.");
   }
 
+  // Perfil del stack: se detecta y se verifica el entorno antes de
+  // crear la tarea, para no gastar en ARCHITECT si falta algo.
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-init-"));
+  let profile;
+
+  try {
+    profile = prepareProfile(root, tempDir);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+
   const baseCommit = git(["rev-parse", "HEAD"]);
   const now = new Date();
   const date = now.toISOString().slice(0, 10).replaceAll("-", "");
@@ -47,7 +60,8 @@ try {
     base_commit: baseCommit,
     branch: null,
     risk_level: "unassessed",
-    approval: "not_evaluated"
+    approval: "not_evaluated",
+    profile: profile.record
   };
 
   const taskDir = taskDirectory(root, taskId);
@@ -59,9 +73,16 @@ try {
 
   writeJson(taskFile, task);
 
+  const summaryFile = path.join(taskDir, "profile-summary.md");
+
+  fs.writeFileSync(summaryFile, profileSummary(profile.effective), {
+    flag: "wx"
+  });
+
   printResult({
     success: true,
     task_file: taskFile,
+    profile_summary_file: summaryFile,
     task
   });
 

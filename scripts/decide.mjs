@@ -215,7 +215,7 @@ try {
       constraints: [
         "Seguir las indicaciones de human_instructions: las escribio la persona que decide.",
         "Respetar el plan original salvo donde las indicaciones lo cambien.",
-        "Se pueden crear archivos nuevos dentro de los prefijos permitidos.",
+        "Se pueden crear archivos nuevos dentro de las rutas permitidas por el perfil (profile-summary.md).",
         "No ampliar el alcance mas alla de las indicaciones.",
         "No eliminar, omitir ni debilitar pruebas para que pasen.",
         "No modificar configuraciones.",

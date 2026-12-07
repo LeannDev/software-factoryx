@@ -29,9 +29,6 @@ export const STAGE_RESULT = {
   REVIEWER: "reviewer.json"
 };
 
-/** Archivos de prueba que CODE puede crear durante una correccion. */
-export const NEW_TEST_FILE_PATTERN = /^tests\/(?:[^/]+\/)*[^/]+\.test\.(?:js|mjs|cjs)$/;
-
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
 /**
@@ -71,8 +68,11 @@ export function isValidRemediationPolicy(policy) {
       JSON.stringify([...REMEDIABLE_STAGES].sort()) &&
     isSubset(stages.CODE.retryable_issues, ISSUE_KINDS) &&
     isSubset(stages.QA.retryable_issues, ISSUE_KINDS) &&
-    !stages.CODE.retryable_issues.includes("timeout") &&
-    !stages.QA.retryable_issues.includes("timeout") &&
+    // CODE no puede corregir un tiempo agotado ni un entorno incompleto.
+    ["timeout", "environment_error"].every(kind =>
+      !stages.CODE.retryable_issues.includes(kind) &&
+      !stages.QA.retryable_issues.includes(kind)
+    ) &&
     ["SECURITY", "UI_UX", "QA", "REVIEWER"].every(stage =>
       isSubset(stages[stage].retryable_severities, SEVERITIES) &&
       isSubset(stages[stage].human_review_severities, SEVERITIES)
@@ -163,7 +163,9 @@ export function attemptCount(remediation) {
 const TECHNICAL_REASONS = [
   "Error de integridad.",
   "El entorno Git fue modificado.",
-  "La tarea usa una version anterior de la autocorreccion."
+  "La tarea usa una version anterior de la autocorreccion.",
+  // El interprete o una dependencia del perfil no estan disponibles.
+  "Fallo no corregible: environment_error"
 ];
 
 /**

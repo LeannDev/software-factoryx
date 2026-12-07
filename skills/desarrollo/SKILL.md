@@ -59,7 +59,16 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
 
 5. Interpretar el resultado JSON.
 6. Si falla, informar el error y detener el flujo.
-7. Conservar el task_id y task_file devueltos.
+   init-task.mjs detecta el perfil del stack
+   (policies/profiles/) y verifica el entorno: si el
+   stack es ambiguo o falta un interprete o una
+   dependencia de pruebas, la tarea no se crea y el
+   error indica que instalar o como fijar el perfil
+   con un factory.config.json versionado. No instalar
+   dependencias ni crear factory.config.json por tu
+   cuenta: informarlo al usuario.
+7. Conservar el task_id, task_file y
+   profile_summary_file devueltos.
 8. Continuar automaticamente a ARCHITECT.
 
 ## Etapa 2 - ARCHITECT
@@ -82,6 +91,7 @@ Proporcionarle:
 
 - Identificador de tarea.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Directorio raiz del proyecto.
 - Objetivo de la tarea.
 - Solicitud de devolver el plan tecnico completo
@@ -218,13 +228,17 @@ Proporcionarle:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Rama asignada.
 - Politica de modificacion de archivos.
 
 Informar que solo puede modificar archivos
-dentro de src/ y tests/.
+dentro de las rutas permitidas del perfil
+(profile-summary.md), y que las rutas prohibidas
+tienen prioridad. Nunca archivos de dependencias
+ni factory.config.json.
 
 No puede eliminar archivos, modificar configuraciones
 ni crear archivos ejecutables o enlaces simbolicos.
@@ -329,6 +343,7 @@ Proporcionarle:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Ruta absoluta de code.json.
@@ -478,6 +493,7 @@ Proporcionar:
 - Directorio raiz del proyecto.
 - Rama de trabajo.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Ruta absoluta de fix-plan.json.
@@ -606,6 +622,7 @@ Proporcionarle:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de code.json.
 - Ruta absoluta de security.json.
@@ -728,6 +745,7 @@ Proporcionarle:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
+- Ruta absoluta de profile-summary.md (perfil del stack).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de code.json.
 - Ruta absoluta de security.json.

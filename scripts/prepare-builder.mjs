@@ -13,6 +13,7 @@ import {
   updateTask,
   writeJson
 } from "./lib/common.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
 
 const taskId = process.argv[2];
 let builderStarted = false;
@@ -54,6 +55,9 @@ try {
   if (!fs.existsSync(planFile)) {
     throw new Error("No existe plan.md.");
   }
+
+  // El perfil y el override no pueden cambiar desde INPUT.
+  loadTaskProfile(root, task);
 
   if (fs.existsSync(buildFile)) {
     throw new Error("Ya existe build.json.");

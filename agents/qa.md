@@ -26,6 +26,8 @@ Recibiras:
 - Identificador de tarea.
 - Directorio raiz del proyecto.
 - Ruta de task.json.
+- Ruta de profile-summary.md (perfil del stack:
+  rutas sensibles y como se ejecutan las pruebas).
 - Ruta de plan.md.
 - Ruta de code.json.
 - Ruta de security.json.

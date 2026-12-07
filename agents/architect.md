@@ -24,9 +24,16 @@ Recibiras:
 
 - Identificador de tarea.
 - Ruta del archivo task.json.
+- Ruta de profile-summary.md: perfil del stack
+  detectado (rutas que CODE puede modificar, como
+  se escriben y ejecutan las pruebas).
 - Contexto del proyecto.
 
-Debes leer task.json antes de comenzar.
+Debes leer task.json y profile-summary.md antes
+de comenzar. Planificar solo cambios dentro de
+las rutas permitidas del perfil; si el objetivo
+exige tocar una ruta prohibida o agregar una
+dependencia, indicarlo en "Supuestos y bloqueos".
 
 ## Procedimiento
 
@@ -67,8 +74,9 @@ es un elemento de lista con este formato exacto:
 Identificadores CA1, CA2, ... unicos y correlativos.
 
 [auto]: se puede verificar con las pruebas que
-Software Factory ejecuta con node --test, sin
-navegador ni dependencias externas. Si una prueba
+Software Factory ejecuta con el runner del perfil
+(profile-summary.md: node --test, pytest, ...), sin
+navegador ni dependencias nuevas. Si una prueba
 [auto] no se cumple, la implementacion vuelve a
 CODE para corregirla.
 

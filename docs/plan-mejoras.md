@@ -36,7 +36,8 @@ contratos, así que requieren un diseño detallado aprobado antes de implementar
 
 ## F0: Base (tests propios y lib compartida)
 
-Estado: completada. 77 tests en `tests/`, lib en `scripts/lib/common.mjs`.
+Estado: completada. 77 tests en `tests/` al cerrar la fase (190 después de
+F4), lib en `scripts/lib/common.mjs`.
 
 Objetivo: detectar en segundos los bugs de contratos, sin correr agentes reales.
 
@@ -171,6 +172,11 @@ Estado: completada. Diseño aprobado con las recomendaciones D1 a D5 en
 
 ## F4: Perfiles por stack
 
+Estado: completada. Diseño aprobado con las recomendaciones D1 a D6 en
+`docs/diseno-f4.md`. Perfiles `node`, `python-pytest` y `python-django`;
+el perfil se detecta en INPUT. Queda pendiente la corrida real sobre un
+proyecto Django (en esta máquina no hay pytest).
+
 1. Perfiles declarados en `policies/profiles/<nombre>.json`: primero `node`
    (migra el comportamiento actual) y después `python-pytest` (Django y
    Flask). Cada perfil declara:
@@ -220,22 +226,20 @@ Estado: completada. Diseño aprobado con las recomendaciones D1 a D5 en
 
 ## Decisiones pendientes
 
-1. Presupuesto de autocorrección (F3). Recomendación: un total compartido de 3
-   reintentos por tarea.
-2. REVIEWER dentro de la autocorrección (F3). Recomendación: no incluirlo, para
-   preservar la independencia de la revisión.
-3. Override del perfil (F4). Recomendación: un archivo versionado en la raíz
-   del proyecto objetivo (por ejemplo `factory.config.json`), separado de
-   `.factory/`.
+1. Presupuesto de autocorrección (F3). Resuelta: 3 reintentos compartidos.
+2. REVIEWER dentro de la autocorrección (F3). Resuelta en F3.1: sí se incluyó,
+   sin pasarle a Codex los hallazgos anteriores.
+3. Override del perfil (F4). Resuelta: `factory.config.json` versionado en la
+   raíz del proyecto objetivo.
 4. Dependencias de navegador (F5): confirmar que los proyectos objetivo pueden
    traer Playwright como dependencia de desarrollo, incluidos los binarios del
    navegador.
 
 ## Pendientes detectados
 
-- `minimum_passed_tests: 1` no protege de verdad: Node cuenta como prueba
-  exitosa un archivo de tests sin ningún test. Revisarlo en F4, al definir los
-  perfiles por stack.
+- Resuelto en F4: `minimum_passed_tests: 1` no protegía porque Node cuenta
+  como prueba exitosa un archivo de tests sin ningún test. Ahora es
+  `empty_test_file` y no suma.
 
 ## Fuera de alcance por ahora
 
@@ -243,4 +247,3 @@ Estado: completada. Diseño aprobado con las recomendaciones D1 a D5 en
   Claude Code, no choca con los entornos de los proyectos objetivo y permite
   iterar sin compilar. Reconsiderar Go solo si la factory pasa a distribuirse
   fuera de Claude Code.
-- RISK_ASSESSOR y MAIN.

@@ -22,6 +22,8 @@ import {
   updateTask as updateTaskState,
   writeJson
 } from "./lib/common.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
+import { globMatcher } from "./lib/glob.mjs";
 
 const taskId = process.argv[2];
 
@@ -50,6 +52,9 @@ try {
     task.status === "pending",
     "La tarea no esta preparada para REVIEWER."
   );
+
+  const profile = loadTaskProfile(root, task);
+  const isSensitive = globMatcher(profile.paths.sensitive);
 
   const attempt = task.attempt ?? 0;
 
@@ -239,10 +244,18 @@ try {
     `UI_UX: ${path.join(taskDir, "ui-ux.json")}`,
     `QA: ${path.join(taskDir, "qa.json")}`,
     `Snapshot: ${snapshotFile}`,
+    `Perfil del stack: ${path.join(taskDir, "profile-summary.md")}`,
     "",
     "Archivos de revision obligatoria:",
     JSON.stringify(
       current.files.map(item => item.file)
+    ),
+    "",
+    "Archivos sensibles segun el perfil (revisar con especial atencion):",
+    JSON.stringify(
+      current.files
+        .map(item => item.file)
+        .filter(isSensitive)
     ),
     "",
     "Realiza la revision independiente ahora.",

@@ -1,38 +1,108 @@
+// @ts-check
+// Runner determinista de chequeos y pruebas (F4: generico por perfil).
+//
+// Ejecuta lo que declara el perfil efectivo de la tarea (lib/profile.mjs):
+// chequeos por archivo, chequeos unicos y el comando de pruebas, siempre
+// con el interprete del perfil, argumentos en arreglo, sin shell y con un
+// entorno minimo. Todo lo que escriben los procesos (informes JUnit, HOME,
+// TMPDIR) queda en un directorio temporal fuera del repositorio.
+
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { globBase, globMatcher } from "./glob.mjs";
+import { parseJunit } from "./junit.mjs";
+import {
+  environmentProblems,
+  interpreterPath,
+  profileEnv
+} from "./profile.mjs";
 
-function execute(args, root, policy, timeout) {
+const DETAIL_LIMIT = 4000;
+
+/**
+ * Tipos de fallo del runner. Los reintentables (segun
+ * policies/remediation.json) pueden corregirse modificando el codigo o
+ * las pruebas; environment_error nunca: CODE no puede arreglar el entorno.
+ */
+export const ISSUE_KINDS = [
+  "syntax_error",
+  "test_failed",
+  "test_cancelled",
+  "test_skipped",
+  "test_todo",
+  "insufficient_tests",
+  "missing_tests",
+  "empty_test_file",
+  "collection_error",
+  "missing_migration",
+  "check_failed",
+  "environment_error",
+  "timeout",
+  "unparseable_output"
+];
+
+/** Directorios que la busqueda de pruebas nunca recorre. */
+const SKIPPED_DIRECTORIES = new Set(["node_modules", "venv", "__pycache__"]);
+
+/** @param {string} text */
+function truncate(text, limit = DETAIL_LIMIT) {
+  return text.length > limit
+    ? text.slice(0, limit) + "\n[...recortado]"
+    : text;
+}
+
+/**
+ * @param {string[]} args
+ * @param {Record<string, string | string[]>} values
+ * @returns {string[]}
+ */
+function expandArgs(args, values) {
+  return args.flatMap(arg => {
+    const whole = arg.match(/^\{([a-z_]+)\}$/);
+
+    if (whole && Array.isArray(values[whole[1]])) {
+      return values[whole[1]];
+    }
+
+    return [
+      arg.replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name]))
+    ];
+  });
+}
+
+/**
+ * @param {object} options
+ * @param {string} options.executable
+ * @param {string} options.label Nombre a registrar del interprete.
+ * @param {string[]} options.args
+ * @param {string} options.root
+ * @param {Record<string, string>} options.env
+ * @param {number} options.maxBuffer
+ * @param {number} options.timeout
+ */
+function execute({ executable, label, args, root, env, maxBuffer, timeout }) {
   const started = Date.now();
 
-  const result = spawnSync(
-    process.execPath,
-    args,
-    {
-      cwd: root,
-      encoding: "utf8",
-      shell: false,
-      timeout,
-      killSignal: "SIGKILL",
-      maxBuffer: policy.max_output_bytes,
-      env: {
-        PATH: process.env.PATH ?? "/usr/bin:/bin",
-        LANG: "C",
-        LC_ALL: "C",
-        TZ: "UTC",
-        CI: "true",
-        NO_COLOR: "1"
-      }
-    }
-  );
+  const result = spawnSync(executable, args, {
+    cwd: root,
+    encoding: "utf8",
+    shell: false,
+    timeout,
+    killSignal: "SIGKILL",
+    maxBuffer,
+    env
+  });
 
   return {
-    executable: "node",
+    executable: label,
     args,
     exit_code: result.status,
     signal: result.signal,
     duration_ms: Date.now() - started,
-    timed_out: result.error?.code === "ETIMEDOUT",
+    timed_out: /** @type {any} */ (result.error)?.code === "ETIMEDOUT",
+    missing: /** @type {any} */ (result.error)?.code === "ENOENT",
     error: result.error?.message ?? null,
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
@@ -43,65 +113,75 @@ function execute(args, root, policy, timeout) {
   };
 }
 
-function findTestFiles(root, directory) {
-  const absolute = path.join(root, directory);
+/**
+ * Archivos de pruebas segun los patrones de descubrimiento del perfil.
+ * Un symlink que coincide con un patron es un error; los directorios
+ * enlazados no se recorren.
+ *
+ * @param {string} root
+ * @param {string[]} patterns
+ * @returns {string[]}
+ */
+export function findTestFiles(root, patterns) {
+  const matches = globMatcher(patterns);
+  const bases = [...new Set(patterns.map(globBase))];
+  const found = new Set();
 
-  if (!fs.existsSync(absolute)) {
-    return [];
-  }
+  /** @param {string} directory */
+  function walk(directory) {
+    const absolute = path.join(root, directory);
 
-  const stat = fs.lstatSync(absolute);
-
-  if (!stat.isDirectory() || stat.isSymbolicLink()) {
-    throw new Error(
-      `Directorio de pruebas invalido: ${directory}`
-    );
-  }
-
-  const files = [];
-
-  for (const item of fs.readdirSync(
-    absolute,
-    { withFileTypes: true }
-  )) {
-    const relative = path.join(directory, item.name);
-
-    if (item.isSymbolicLink()) {
-      throw new Error(
-        `Enlace simbolico en tests: ${relative}`
-      );
+    if (!fs.existsSync(absolute)) {
+      return;
     }
 
-    if (item.isDirectory()) {
-      files.push(
-        ...findTestFiles(root, relative)
-      );
-    } else if (
-      item.isFile() &&
-      /\.test\.(js|mjs|cjs)$/.test(item.name)
-    ) {
-      files.push(relative);
+    const stat = fs.lstatSync(absolute);
+
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Enlace simbolico en las pruebas: ${directory}`);
+    }
+
+    if (!stat.isDirectory()) {
+      throw new Error(`Directorio de pruebas invalido: ${directory}`);
+    }
+
+    for (const item of fs.readdirSync(absolute, { withFileTypes: true })) {
+      const relative = directory ? `${directory}/${item.name}` : item.name;
+
+      if (item.isSymbolicLink()) {
+        if (matches(relative)) {
+          throw new Error(`Enlace simbolico en las pruebas: ${relative}`);
+        }
+        continue;
+      }
+
+      if (item.isDirectory()) {
+        if (!item.name.startsWith(".") && !SKIPPED_DIRECTORIES.has(item.name)) {
+          walk(relative);
+        }
+      } else if (item.isFile() && matches(relative)) {
+        found.add(relative);
+      }
     }
   }
 
-  return files.sort();
+  for (const base of bases) {
+    walk(base);
+  }
+
+  return [...found].sort();
 }
 
-function parseTapSummary(output) {
+// ---- Interpretacion de resultados ---------------------------------
+
+/** @param {string} output */
+function parseTapCounts(output) {
+  /** @type {Record<string, number>} */
   const result = {};
 
-  for (const name of [
-    "tests",
-    "pass",
-    "fail",
-    "cancelled",
-    "skipped",
-    "todo"
-  ]) {
+  for (const name of ["tests", "pass", "fail", "cancelled", "skipped", "todo"]) {
     const matches = [
-      ...output.matchAll(
-        new RegExp(`^# ${name} (\\d+)\\s*$`, "gm")
-      )
+      ...output.matchAll(new RegExp(`^# ${name} (\\d+)\\s*$`, "gm"))
     ];
 
     if (matches.length !== 1) {
@@ -111,36 +191,13 @@ function parseTapSummary(output) {
     result[name] = Number(matches[0][1]);
   }
 
-  return result;
+  return /** @type {any} */ (result);
 }
 
-const DETAIL_LIMIT = 4000;
-
-/**
- * Tipos de fallo del runner. Los reintentables pueden corregirse
- * modificando el codigo o las pruebas; el resto requiere revision.
- */
-export const ISSUE_KINDS = [
-  "syntax_error",
-  "test_failed",
-  "test_cancelled",
-  "test_skipped",
-  "test_todo",
-  "insufficient_tests",
-  "missing_tests",
-  "timeout",
-  "unparseable_output"
-];
-
-function truncate(text, limit = DETAIL_LIMIT) {
-  return text.length > limit
-    ? text.slice(0, limit) + "\n[...recortado]"
-    : text;
-}
-
-// Extrae los bloques "not ok" de la salida TAP, con su detalle
-// YAML, para entregarlos a CODE como evidencia del fallo.
-function extractFailures(output) {
+// Bloques "not ok" de la salida TAP, con su detalle YAML, para
+// entregarlos a CODE como evidencia del fallo.
+/** @param {string} output */
+function extractTapFailures(output) {
   const lines = output.split(/\r?\n/);
   const blocks = [];
 
@@ -167,7 +224,11 @@ function extractFailures(output) {
   return blocks;
 }
 
-function extractDirectives(output, directive) {
+/**
+ * @param {string} output
+ * @param {string} directive
+ */
+function extractTapDirectives(output, directive) {
   return output
     .split(/\r?\n/)
     .filter(line =>
@@ -178,28 +239,95 @@ function extractDirectives(output, directive) {
 }
 
 /**
- * Valida la politica QA del perfil node-native.
+ * Node informa un archivo de pruebas sin pruebas como una prueba de
+ * nivel superior exitosa con el nombre del archivo. No cuenta.
+ *
+ * @param {string} output
+ * @param {string[]} testFiles
+ */
+function extractEmptyTapFiles(output, testFiles) {
+  const files = new Set(testFiles);
+
+  return output
+    .split(/\r?\n/)
+    .map(line => line.match(/^ok \d+ - (.+?)\s*$/)?.[1])
+    .filter(name => name !== undefined && files.has(name));
+}
+
+/**
+ * Resultado normalizado de la ejecucion de pruebas.
+ *
+ * @param {string} format
+ * @param {any} execution
+ * @param {string} reportFile
+ * @param {string[]} testFiles
+ */
+function interpret(format, execution, reportFile, testFiles) {
+  if (format === "junit") {
+    const xml = fs.existsSync(reportFile)
+      ? fs.readFileSync(reportFile, "utf8")
+      : null;
+    const parsed = xml === null ? null : parseJunit(xml);
+
+    if (!parsed) {
+      return null;
+    }
+
+    return {
+      counts: parsed.counts,
+      failures: parsed.failures,
+      skipped: parsed.skipped,
+      todo: [],
+      empty_files: []
+    };
+  }
+
+  const counts = parseTapCounts(execution.stdout);
+
+  if (!counts) {
+    return null;
+  }
+
+  const emptyFiles = extractEmptyTapFiles(execution.stdout, testFiles);
+
+  return {
+    counts: {
+      ...counts,
+      tests: counts.tests - emptyFiles.length,
+      pass: counts.pass - emptyFiles.length
+    },
+    failures: extractTapFailures(execution.stdout).map(detail => ({
+      kind: "test_failed",
+      detail
+    })),
+    skipped: extractTapDirectives(execution.stdout, "SKIP"),
+    todo: extractTapDirectives(execution.stdout, "TODO"),
+    empty_files: emptyFiles
+  };
+}
+
+// ---- Politica -------------------------------------------------------
+
+/**
+ * Valida policies/qa.json (version 2: los datos del stack viven en el
+ * perfil; la politica fija los umbrales).
  *
  * @param {any} policy
  * @returns {boolean}
  */
 export function isValidQaPolicy(policy) {
   return (
-    policy.schema_version === 1 &&
+    policy?.schema_version === 2 &&
     policy.required === true &&
-    policy.profile === "node-native" &&
-    JSON.stringify(policy.syntax_extensions) ===
-      JSON.stringify([".js", ".mjs", ".cjs"]) &&
-    policy.require_unit_tests_for_javascript === true &&
+    policy.require_tests_for_source_changes === true &&
     policy.minimum_passed_tests === 1 &&
     policy.allow_failed_tests === false &&
     policy.allow_skipped_tests === false &&
     policy.allow_todo_tests === false &&
     Array.isArray(policy.blocking_severities) &&
     policy.blocking_severities.length > 0 &&
-    policy.blocking_severities.every(severity =>
-      ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
-        .includes(severity)
+    policy.blocking_severities.every((/** @type {string} */ severity) =>
+      ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"].includes(severity)
     ) &&
     policy.blocking_severities.includes("CRITICAL") &&
     policy.allow_code_modifications === false &&
@@ -207,248 +335,368 @@ export function isValidQaPolicy(policy) {
     policy.require_integrity === true &&
     policy.require_agent_review === true &&
     policy.timeout_ms === 60000 &&
+    Number.isInteger(policy.max_timeout_ms) &&
+    policy.max_timeout_ms >= policy.timeout_ms &&
     policy.max_output_bytes === 1048576 &&
     policy.browser?.enabled === false
   );
 }
 
-export function runQA(root, snapshot, policy) {
+// ---- Ejecucion -----------------------------------------------------
+
+/**
+ * Ejecuta los chequeos y las pruebas del perfil sobre el snapshot.
+ *
+ * @param {string} root
+ * @param {{ files: { file: string }[] }} snapshot
+ * @param {any} policy Contenido de policies/qa.json.
+ * @param {any} profile Perfil efectivo (lib/profile.mjs).
+ */
+export function runQA(root, snapshot, policy, profile) {
   const started = Date.now();
+  const timeoutMs = Math.min(
+    profile.timeout_ms ?? policy.timeout_ms,
+    policy.max_timeout_ms
+  );
 
-  function remainingTime() {
-    return Math.max(
-      0,
-      policy.timeout_ms - (Date.now() - started)
-    );
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-qa-"));
+
+  try {
+    return runInTemp();
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 
-  const syntaxFiles = snapshot.files
-    .map(item => item.file)
-    .filter(file =>
-      policy.syntax_extensions.includes(
-        path.extname(file).toLowerCase()
-      )
-    );
+  function runInTemp() {
+    const remainingTime = () =>
+      Math.max(0, timeoutMs - (Date.now() - started));
 
-  const syntaxResults = [];
-  const violations = [];
-  const issues = [];
+    const env = profileEnv(profile, tempDir);
+    const executable = interpreterPath(root, profile.interpreter);
+    const label = profile.interpreter === "{node}"
+      ? "node"
+      : profile.interpreter;
+    const reportFile = path.join(tempDir, "report.xml");
 
-  function timeout() {
-    violations.push("Tiempo global de QA agotado.");
-    issues.push({
-      kind: "timeout",
-      detail: "Tiempo global de QA agotado."
+    /** @type {string[]} */
+    const violations = [];
+    /** @type {any[]} */
+    const issues = [];
+
+    const run = (/** @type {string[]} */ args) => execute({
+      executable,
+      label,
+      args,
+      root,
+      env,
+      maxBuffer: policy.max_output_bytes,
+      timeout: remainingTime()
     });
-  }
 
-  for (const file of syntaxFiles) {
+    function timeout() {
+      violations.push("Tiempo global de QA agotado.");
+      issues.push({ kind: "timeout", detail: "Tiempo global de QA agotado." });
+    }
+
+    /** @param {string} detail */
+    function environmentError(detail) {
+      violations.push(`Entorno incompleto: ${detail}`);
+      issues.push({ kind: "environment_error", detail });
+    }
+
+    const changed = snapshot.files.map(item => item.file);
+
+    const result = {
+      profile: profile.name,
+      started_at: new Date(started).toISOString(),
+      duration_ms: 0,
+      syntax: {
+        files: /** @type {string[]} */ ([]),
+        results: /** @type {any[]} */ ([]),
+        passed: false
+      },
+      checks: /** @type {any[]} */ ([]),
+      skipped_checks: profile.skip_checks,
+      unit_tests: /** @type {any} */ ({
+        required: false,
+        executed: false,
+        files: [],
+        passed: false
+      }),
+      browser: {
+        executed: false,
+        reason: "No habilitado en este perfil."
+      },
+      violations,
+      issues,
+      passed: false
+    };
+
+    function finish() {
+      result.duration_ms = Date.now() - started;
+      result.passed = violations.length === 0;
+      return result;
+    }
+
+    // 1. Entorno: interprete y dependencias declaradas.
+    for (const problem of environmentProblems(root, profile, tempDir)) {
+      environmentError(problem);
+    }
+
+    if (issues.length > 0) {
+      violations.push("Chequeos y pruebas no ejecutados por el entorno.");
+      return finish();
+    }
+
+    // 2. Chequeos por archivo (sintaxis).
+    const perFile = profile.checks.filter(
+      (/** @type {any} */ item) =>
+        item.kind === "per_file" && !profile.skip_checks.includes(item.name)
+    );
+
+    for (const check of perFile) {
+      const files = changed.filter(file =>
+        check.extensions.includes(path.extname(file).toLowerCase())
+      );
+
+      result.syntax.files.push(...files);
+
+      for (const file of files) {
+        if (remainingTime() === 0) {
+          timeout();
+          break;
+        }
+
+        const execution = run(expandArgs(check.args, { file }));
+        result.syntax.results.push({ check: check.name, file, ...execution });
+
+        if (execution.missing) {
+          environmentError(`No se pudo ejecutar ${label}.`);
+        } else if (execution.timed_out) {
+          issues.push({ kind: "timeout", file, detail: `${check.name} ${file}` });
+          violations.push(`Tiempo agotado: ${check.name} ${file}`);
+        } else if (!execution.passed) {
+          violations.push(`Error de sintaxis: ${file}`);
+          issues.push({
+            kind: check.issue,
+            file,
+            detail: truncate(execution.stderr || execution.stdout)
+          });
+        }
+      }
+    }
+
+    result.syntax.passed =
+      result.syntax.results.length === result.syntax.files.length &&
+      result.syntax.results.every(item => item.passed);
+
+    if (!result.syntax.passed) {
+      if (!issues.some(issue => issue.kind === "timeout")) {
+        violations.push("Pruebas no ejecutadas por errores de sintaxis.");
+      }
+      return finish();
+    }
+
+    // 3. Chequeos unicos (por ejemplo, migraciones de Django).
+    for (const check of profile.checks) {
+      if (check.kind !== "once" || profile.skip_checks.includes(check.name)) {
+        continue;
+      }
+
+      if (remainingTime() === 0) {
+        timeout();
+        return finish();
+      }
+
+      const execution = run(check.args);
+      result.checks.push({ check: check.name, ...execution });
+
+      if (execution.missing) {
+        environmentError(`No se pudo ejecutar ${label}.`);
+      } else if (execution.timed_out) {
+        timeout();
+        return finish();
+      } else if (!execution.passed) {
+        const rule = (check.match ?? []).find(
+          (/** @type {any} */ item) => execution.stdout.includes(item.stdout)
+        );
+
+        violations.push(`Fallo el chequeo ${check.name}.`);
+        issues.push({
+          kind: rule?.issue ?? check.issue,
+          check: check.name,
+          detail: truncate(
+            [execution.stdout, execution.stderr].filter(Boolean).join("\n")
+          )
+        });
+      }
+    }
+
+    // 4. Pruebas.
+    const sourceChanged = changed.some(file =>
+      profile.tests.source_extensions.includes(path.extname(file).toLowerCase())
+    );
+    const testsRequired =
+      sourceChanged && policy.require_tests_for_source_changes;
+    const testFiles = findTestFiles(root, profile.tests.discovery);
+
+    result.unit_tests = {
+      required: testsRequired,
+      executed: false,
+      files: testFiles,
+      passed: false
+    };
+
+    if (testFiles.length === 0) {
+      if (testsRequired) {
+        violations.push("No existen archivos de pruebas unitarias.");
+        issues.push({
+          kind: "missing_tests",
+          detail:
+            `No existen archivos de pruebas (${profile.tests.discovery.join(", ")}).`
+        });
+      } else {
+        result.unit_tests.passed = true;
+        result.unit_tests.reason = "No requeridas para este perfil.";
+      }
+
+      return finish();
+    }
+
     if (remainingTime() === 0) {
       timeout();
-      break;
+      return finish();
     }
 
-    const result = execute(
-      ["--check", `./${file}`],
-      root,
-      policy,
-      remainingTime()
-    );
+    const command = profile.test_command;
+    const execution = run(expandArgs(command.args, {
+      report: reportFile,
+      test_files: testFiles.map(file => `./${file}`)
+    }));
 
-    syntaxResults.push({
-      file,
-      ...result
-    });
-
-    if (!result.passed) {
-      violations.push(
-        `Error de sintaxis: ${file}`
-      );
-
-      issues.push(
-        result.timed_out
-          ? { kind: "timeout", file, detail: `node --check ${file}` }
-          : {
-              kind: "syntax_error",
-              file,
-              detail: truncate(result.stderr || result.stdout)
-            }
-      );
-    }
-  }
-
-  const testsRequired =
-    syntaxFiles.length > 0 &&
-    policy.require_unit_tests_for_javascript;
-
-  const testFiles = findTestFiles(root, "tests");
-
-  let unitTests = {
-    required: testsRequired,
-    executed: false,
-    files: testFiles,
-    passed: false
-  };
-
-  if (syntaxResults.some(result => !result.passed)) {
-    violations.push(
-      "Pruebas no ejecutadas por errores de sintaxis."
-    );
-
-  } else if (issues.some(issue => issue.kind === "timeout")) {
-    // El tiempo se agoto durante la validacion sintactica.
-
-  } else if (testFiles.length === 0) {
-    if (testsRequired) {
-      violations.push(
-        "No existen archivos de pruebas unitarias."
-      );
-      issues.push({
-        kind: "missing_tests",
-        detail: "No existen archivos tests/**/*.test.{js,mjs,cjs}."
-      });
-    } else {
-      unitTests.passed = true;
-      unitTests.reason = "No requeridas para este perfil.";
-    }
-
-  } else if (remainingTime() === 0) {
-    timeout();
-
-  } else {
-    const execution = execute(
-      [
-        "--test",
-        "--test-reporter=tap",
-        ...testFiles.map(file => `./${file}`)
-      ],
-      root,
-      policy,
-      remainingTime()
-    );
-
-    const counts = parseTapSummary(
-      execution.stdout
-    );
-
-    unitTests = {
+    result.unit_tests = {
       required: testsRequired,
       executed: true,
       files: testFiles,
       execution,
-      counts,
+      counts: null,
       passed: false
     };
 
-    if (!execution.passed) {
-      violations.push(
-        "El runner de pruebas finalizo con error."
-      );
+    if (execution.missing) {
+      environmentError(`No se pudo ejecutar ${label}.`);
+      return finish();
     }
 
     if (execution.timed_out) {
+      violations.push("El runner de pruebas finalizo con error.");
       timeout();
+      return finish();
+    }
 
-    } else if (!counts) {
+    if (command.no_tests_exit_codes.includes(execution.exit_code)) {
+      violations.push("Los archivos de pruebas no contienen pruebas.");
+      issues.push({
+        kind: "missing_tests",
+        detail: truncate(execution.stdout || execution.stderr)
+      });
+      return finish();
+    }
+
+    if (!execution.passed) {
+      violations.push("El runner de pruebas finalizo con error.");
+    }
+
+    const parsed = interpret(command.format, execution, reportFile, testFiles);
+
+    if (!parsed) {
       violations.push(
-        "No fue posible interpretar los resultados TAP."
+        command.format === "junit"
+          ? "No fue posible interpretar los resultados JUnit."
+          : "No fue posible interpretar los resultados TAP."
       );
       issues.push({
         kind: "unparseable_output",
         detail: truncate(execution.stderr || execution.stdout)
       });
+      return finish();
+    }
 
-    } else {
-      if (counts.fail > 0) {
-        violations.push("Existen pruebas fallidas.");
+    const counts = parsed.counts;
+    result.unit_tests.counts = counts;
 
-        const failures = extractFailures(execution.stdout);
+    if (counts.fail > 0) {
+      violations.push("Existen pruebas fallidas.");
 
-        for (const detail of failures.length > 0
-          ? failures
-          : [truncate(execution.stdout)]) {
-          issues.push({ kind: "test_failed", detail });
-        }
-      }
+      const failures = parsed.failures.length > 0
+        ? parsed.failures
+        : [{ kind: "test_failed", detail: truncate(execution.stdout) }];
 
-      if (counts.cancelled > 0) {
-        violations.push("Existen pruebas canceladas.");
+      issues.push(...failures);
+    }
+
+    if (counts.cancelled > 0) {
+      violations.push("Existen pruebas canceladas.");
+      issues.push({
+        kind: "test_cancelled",
+        detail: `Pruebas canceladas: ${counts.cancelled}.`
+      });
+    }
+
+    if (counts.skipped > 0) {
+      violations.push("Existen pruebas omitidas.");
+      issues.push({
+        kind: "test_skipped",
+        detail: parsed.skipped.join("\n") || `Pruebas omitidas: ${counts.skipped}.`
+      });
+    }
+
+    if (counts.todo > 0) {
+      violations.push("Existen pruebas TODO.");
+      issues.push({
+        kind: "test_todo",
+        detail: parsed.todo.join("\n") || `Pruebas TODO: ${counts.todo}.`
+      });
+    }
+
+    if (parsed.empty_files.length > 0) {
+      violations.push("Existen archivos de pruebas sin pruebas.");
+
+      for (const file of parsed.empty_files) {
         issues.push({
-          kind: "test_cancelled",
-          detail: `Pruebas canceladas: ${counts.cancelled}.`
-        });
-      }
-
-      if (counts.skipped > 0) {
-        violations.push("Existen pruebas omitidas.");
-        issues.push({
-          kind: "test_skipped",
-          detail: extractDirectives(execution.stdout, "SKIP")
-            .join("\n") || `Pruebas omitidas: ${counts.skipped}.`
-        });
-      }
-
-      if (counts.todo > 0) {
-        violations.push("Existen pruebas TODO.");
-        issues.push({
-          kind: "test_todo",
-          detail: extractDirectives(execution.stdout, "TODO")
-            .join("\n") || `Pruebas TODO: ${counts.todo}.`
-        });
-      }
-
-      if (counts.pass < policy.minimum_passed_tests) {
-        violations.push(
-          "Cantidad insuficiente de pruebas exitosas."
-        );
-        issues.push({
-          kind: "insufficient_tests",
-          detail:
-            `Pruebas exitosas: ${counts.pass}. ` +
-            `Minimo: ${policy.minimum_passed_tests}.`
-        });
-      }
-
-      if (
-        !execution.passed &&
-        counts.fail === 0 &&
-        counts.cancelled === 0
-      ) {
-        issues.push({
-          kind: "unparseable_output",
-          detail: truncate(execution.stderr || execution.stdout)
+          kind: "empty_test_file",
+          file,
+          detail: `El archivo ${file} no contiene pruebas.`
         });
       }
     }
 
-    unitTests.passed =
+    if (counts.pass < policy.minimum_passed_tests) {
+      violations.push("Cantidad insuficiente de pruebas exitosas.");
+      issues.push({
+        kind: "insufficient_tests",
+        detail:
+          `Pruebas exitosas: ${counts.pass}. ` +
+          `Minimo: ${policy.minimum_passed_tests}.`
+      });
+    }
+
+    if (!execution.passed && counts.fail === 0 && counts.cancelled === 0) {
+      issues.push({
+        kind: "unparseable_output",
+        detail: truncate(execution.stderr || execution.stdout)
+      });
+    }
+
+    result.unit_tests.passed =
       execution.passed &&
-      counts !== null &&
       counts.pass >= policy.minimum_passed_tests &&
       counts.fail === 0 &&
       counts.cancelled === 0 &&
       counts.skipped === 0 &&
-      counts.todo === 0;
-  }
+      counts.todo === 0 &&
+      parsed.empty_files.length === 0;
 
-  return {
-    profile: policy.profile,
-    started_at: new Date(started).toISOString(),
-    duration_ms: Date.now() - started,
-    syntax: {
-      files: syntaxFiles,
-      results: syntaxResults,
-      passed:
-        syntaxResults.length === syntaxFiles.length &&
-        syntaxResults.every(result => result.passed)
-    },
-    unit_tests: unitTests,
-    browser: {
-      executed: false,
-      reason: "No habilitado en este perfil."
-    },
-    violations,
-    issues,
-    passed: violations.length === 0
-  };
+    return finish();
+  }
 }

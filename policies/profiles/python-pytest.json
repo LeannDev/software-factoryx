@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "name": "python-pytest",
+  "description": "Python con pytest (incluye Flask).",
+  "detect": {
+    "all": [],
+    "any": ["pyproject.toml", "requirements.txt", "setup.cfg", "setup.py"],
+    "any_extension": [],
+    "none": ["manage.py"]
+  },
+  "paths": {
+    "allowed": ["**/*.py", "**/templates/**", "**/static/**"],
+    "forbidden": ["**/config*.py", "instance/**", "**/wsgi.py"],
+    "sensitive": []
+  },
+  "tests": {
+    "source_extensions": [".py"],
+    "discovery": ["**/test_*.py", "**/*_test.py"],
+    "new_file_patterns": ["**/test_*.py", "**/*_test.py", "**/conftest.py"],
+    "guidance": [
+      "Las pruebas se ejecutan con pytest; la factory no instala dependencias.",
+      "Los archivos de pruebas se llaman test_*.py o *_test.py.",
+      "No usar skip, xfail ni pruebas vacias: bloquean la etapa.",
+      "En Flask, usar la fabrica de la aplicacion y su cliente de pruebas, sin servidor real."
+    ]
+  },
+  "interpreter": {
+    "candidates": [".venv/bin/python", "venv/bin/python", "python3"],
+    "requires": [
+      {
+        "args": ["-B", "-m", "pytest", "--version"],
+        "message": "No se encontro pytest en el interprete. Instalarlo en el entorno del proyecto (pip install pytest)."
+      }
+    ],
+    "requires_text": []
+  },
+  "checks": [
+    {
+      "name": "syntax",
+      "kind": "per_file",
+      "extensions": [".py"],
+      "args": ["-B", "-I", "-c", "import sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec')", "{file}"],
+      "issue": "syntax_error"
+    }
+  ],
+  "test_command": {
+    "args": ["-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", "--junitxml={report}", "{test_files}"],
+    "format": "junit",
+    "no_tests_exit_codes": [5]
+  },
+  "env": {
+    "set": {
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "PYTHONHASHSEED": "0"
+    },
+    "passthrough": []
+  }
+}

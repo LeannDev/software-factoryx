@@ -5,6 +5,7 @@
     "escalated": true,
     "human_returned": true,
     "pending_manual_verification": true,
+    "skipped_checks": true,
     "finding_severities": [
       "CRITICAL",
       "HIGH",

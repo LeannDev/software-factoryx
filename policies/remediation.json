@@ -18,7 +18,10 @@
         "test_skipped",
         "test_todo",
         "insufficient_tests",
-        "missing_tests"
+        "missing_tests",
+        "empty_test_file",
+        "collection_error",
+        "missing_migration"
       ]
     },
     "SECURITY": {
@@ -45,7 +48,10 @@
         "test_skipped",
         "test_todo",
         "insufficient_tests",
-        "missing_tests"
+        "missing_tests",
+        "empty_test_file",
+        "collection_error",
+        "missing_migration"
       ],
       "retryable_severities": [
         "CRITICAL",

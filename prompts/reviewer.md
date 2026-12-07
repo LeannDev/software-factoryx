@@ -38,6 +38,10 @@ Evaluar:
 1. Leer task.json.
 2. Leer plan.md.
 3. Leer reviewer-snapshot.json.
+3b. Leer profile-summary.md: stack del proyecto,
+    rutas permitidas y sensibles, y como se prueban.
+    Revisar con especial atencion los archivos
+    sensibles que indica el contexto de la tarea.
 4. Inspeccionar los cambios reales del repositorio.
 5. Revisar todos los archivos del snapshot.
 6. Inspeccionar componentes relacionados.
