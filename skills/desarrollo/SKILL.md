@@ -716,7 +716,8 @@ Proporcionarle:
 - Politica policies/qa.json.
 
 Solicitar una evaluacion independiente
-de calidad y criterios de aceptacion.
+de calidad y de cada criterio de aceptacion
+listado en qa-snapshot.json.
 
 Esperar el resultado.
 
@@ -894,8 +895,12 @@ Informar:
 - Cantidad de pruebas fallidas.
 - Pruebas omitidas, canceladas o TODO.
 - Duracion de ejecucion.
-- Criterios de aceptacion evaluados.
+- Criterios de aceptacion evaluados, con su tipo
+  [auto] o [manual].
 - Criterios no satisfechos.
+- Verificaciones manuales pendientes
+  (pending_manual_verification de qa.json), que
+  una persona debe comprobar antes de integrar.
 - Hallazgos bloqueantes.
 - Resultado de integridad.
 - Pruebas de navegador: no ejecutadas.

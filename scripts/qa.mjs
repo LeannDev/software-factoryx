@@ -7,6 +7,10 @@ import {
 } from "./lib/integrity.mjs";
 import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
 import {
+  parseAcceptanceCriteria,
+  parseSections
+} from "./lib/plan.mjs";
+import {
   assert,
   assertTaskId,
   errorMessage,
@@ -78,6 +82,17 @@ try {
 
   const planFile = path.join(taskDir, "plan.md");
   const planRaw = fs.readFileSync(planFile);
+
+  const planCriteria = parseAcceptanceCriteria(
+    parseSections(planRaw.toString("utf8"))
+  );
+
+  assert(
+    planCriteria.problems.length === 0,
+    `Criterios de aceptacion del plan invalidos: ${
+      planCriteria.problems.join(" ")
+    }`
+  );
 
   const qaPolicyFile = policyFile("qa.json");
 
@@ -203,6 +218,7 @@ try {
       created_at: new Date().toISOString(),
       policy_sha256: sha256(policyRaw),
       plan_sha256: sha256(planRaw),
+      acceptance_criteria: planCriteria.criteria,
       snapshot: current
     });
 
@@ -255,6 +271,7 @@ try {
         task: updated.task,
         execution_file: executionFile,
         snapshot_file: snapshotFile,
+        acceptance_criteria: planCriteria.criteria,
         unit_tests: {
           executed: execution.unit_tests.executed,
           counts: execution.unit_tests.counts ?? null
@@ -319,8 +336,11 @@ try {
       "No existen criterios de aceptacion evaluados."
     );
 
+    const evaluations = new Map();
+
     for (const criterion of report.acceptance_criteria) {
       assert(
+        typeof criterion.id === "string" &&
         typeof criterion.criterion === "string" &&
         criterion.criterion.trim().length > 0 &&
         ["MET", "NOT_MET", "NOT_VERIFIED"]
@@ -329,6 +349,20 @@ try {
         criterion.evidence.trim().length > 0,
         "Criterio de aceptacion invalido."
       );
+
+      const id = criterion.id.trim().toUpperCase().replace("-", "");
+
+      assert(
+        planCriteria.criteria.some(item => item.id === id),
+        `Criterio desconocido en el informe QA: ${criterion.id}`
+      );
+
+      assert(
+        !evaluations.has(id),
+        `Criterio duplicado en el informe QA: ${criterion.id}`
+      );
+
+      evaluations.set(id, criterion);
     }
 
     assert(
@@ -385,8 +419,37 @@ try {
         !reviewed.files.includes(file)
       );
 
-    const unmetCriteria = report.acceptance_criteria
-      .filter(item => item.status !== "MET");
+    // [auto]: debe quedar MET. [manual]: NOT_VERIFIED no bloquea y
+    // queda como verificacion humana pendiente; NOT_MET si bloquea.
+    const missingCriteria = [];
+    const unmetCriteria = [];
+    const pendingManualVerification = [];
+
+    for (const planned of planCriteria.criteria) {
+      const evaluation = evaluations.get(planned.id);
+
+      if (!evaluation) {
+        missingCriteria.push(planned.id);
+        continue;
+      }
+
+      const entry = {
+        id: planned.id,
+        type: planned.type,
+        criterion: `${planned.id}: ${planned.text}`,
+        status: evaluation.status,
+        evidence: evaluation.evidence
+      };
+
+      if (
+        planned.type === "manual" &&
+        evaluation.status === "NOT_VERIFIED"
+      ) {
+        pendingManualVerification.push(entry);
+      } else if (evaluation.status !== "MET") {
+        unmetCriteria.push(entry);
+      }
+    }
 
     const blockingFindings = report.findings
       .filter(item =>
@@ -410,6 +473,7 @@ try {
       !integrityPassed ||
       report.assessment_status !== "COMPLETED" ||
       missingFiles.length > 0 ||
+      missingCriteria.length > 0 ||
       unmetCriteria.length > 0 ||
       blockingFindings.length > 0
     ) {
@@ -428,7 +492,9 @@ try {
       missing_files: missingFiles,
       files_reviewed_normalized: reviewed.files,
       rejected_reviewed_files: reviewed.rejected,
+      missing_criteria: missingCriteria,
       unmet_criteria: unmetCriteria,
+      pending_manual_verification: pendingManualVerification,
       blocking_findings: blockingFindings,
       integrity: {
         passed: integrityPassed,

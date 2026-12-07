@@ -257,6 +257,7 @@ test("QA -> CODE: un criterio NOT_MET se corrige", t => {
   repo.toUiUxPending();
   repo.runQa(qaReport(repo.changedFiles(), {
     acceptance_criteria: [{
+      id: "CA1",
       criterion: "CA1: la suma devuelve el total.",
       status: "NOT_MET",
       evidence: "Falta un caso."
@@ -314,24 +315,25 @@ test("QA -> CODE: un bloqueo del runner se corrige", t => {
   );
 });
 
-test("QA -> STOP: un criterio NOT_VERIFIED no es corregible", t => {
+test("QA -> CODE: un criterio [auto] sin verificar se corrige", t => {
   const repo = useRepo(t);
   repo.toUiUxPending();
   repo.runQa(qaReport(repo.changedFiles(), {
     acceptance_criteria: [{
-      criterion: "CA2: el menu funciona.",
+      id: "CA1",
+      criterion: "CA1: la suma devuelve el total.",
       status: "NOT_VERIFIED",
-      evidence: "Sin navegador."
+      evidence: "Ninguna prueba cubre el criterio."
     }]
   }));
 
   const result = remediate(repo);
 
-  assert.equal(result.json.decision, "STOP");
-  assert.ok(result.json.reasons.includes(
-    "Criterio no corregible (NOT_VERIFIED): CA2: el menu funciona."
-  ));
-  assert.equal(repo.state(), "QA:blocked");
+  assert.equal(result.json.decision, "RETRY");
+  assert.deepEqual(
+    repo.readTaskFile("fix-plan.json").unmet_criteria.map(item => item.id),
+    ["CA1"]
+  );
 });
 
 // ---- Presupuesto, versiones y autorizacion -----------------------

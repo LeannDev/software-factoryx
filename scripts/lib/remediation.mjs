@@ -70,7 +70,7 @@ export function isValidRemediationPolicy(policy) {
       isSubset(stages[stage].human_review_severities, SEVERITIES)
     ) &&
     stages.SECURITY.human_review_severities.includes("CRITICAL") &&
-    isSubset(stages.QA.retryable_criteria, ["NOT_MET"])
+    isSubset(stages.QA.retryable_criteria, ["NOT_MET", "NOT_VERIFIED"])
   );
 }
 

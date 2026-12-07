@@ -14,6 +14,7 @@ import {
 } from "./lib/common.mjs";
 import {
   findSectionProblem,
+  parseAcceptanceCriteria,
   parseSections,
   readPlanStatus,
   readUiUxFlag
@@ -172,6 +173,15 @@ try {
 
     if (planStatus !== expected) {
       throw new Error("El estado del plan no coincide.");
+    }
+
+    // Un plan READY debe clasificar cada criterio en [auto] o [manual].
+    if (expected === "READY") {
+      const { problems } = parseAcceptanceCriteria(sections);
+
+      if (problems.length > 0) {
+        throw new Error(problems[0]);
+      }
     }
   }
 

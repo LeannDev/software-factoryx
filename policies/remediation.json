@@ -53,7 +53,8 @@
       ],
       "human_review_severities": [],
       "retryable_criteria": [
-        "NOT_MET"
+        "NOT_MET",
+        "NOT_VERIFIED"
       ]
     }
   }

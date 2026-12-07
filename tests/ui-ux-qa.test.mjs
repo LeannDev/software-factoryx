@@ -152,11 +152,12 @@ test("QA: pruebas fallidas bloquean sin invocar al agente", t => {
   assert.equal(repo.state(), "QA:blocked");
 });
 
-test("QA: un criterio no cumplido bloquea", t => {
+test("QA: un criterio [auto] sin verificar bloquea", t => {
   const repo = useRepo(t);
   repo.toUiUxPending();
   const result = repo.runQa(qaReport(repo.changedFiles(), {
     acceptance_criteria: [{
+      id: "CA1",
       criterion: "CA1",
       status: "NOT_VERIFIED",
       evidence: "Sin navegador."

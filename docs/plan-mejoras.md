@@ -71,6 +71,12 @@ numerados o con énfasis, rechaza secciones duplicadas y acepta la línea
 
 ## F2: Criterios `[auto]`/`[manual]`
 
+Estado: completada (después de F3). Decisión tomada al implementar: un
+criterio `[auto]` en `NOT_VERIFIED` es corregible (CODE agrega la prueba que
+falta), configurable en `policies/remediation.json`
+(`stages.QA.retryable_criteria`). Un criterio del plan que QA no evalúa
+bloquea y detiene el flujo, porque es un error del informe y no del código.
+
 1. Architect: cada criterio tiene el formato `- [auto] CA1: ...` o
    `- [manual] CA2: ...`, con identificadores únicos. `[auto]` significa que se
    puede verificar con el runner del perfil. `[manual]` significa que requiere

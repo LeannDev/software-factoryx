@@ -56,11 +56,16 @@ export const VALID_PLAN_SECTIONS = [
   "Supuestos y bloqueos"
 ];
 
+export const DEFAULT_CRITERIA = [
+  "- [auto] CA1: la suma devuelve el total."
+];
+
 export function buildPlan({
   status = "READY",
   uiRequired = false,
   omit = [],
-  rename = {}
+  rename = {},
+  criteria = DEFAULT_CRITERIA
 } = {}) {
   const lines = ["# Plan tecnico", "", "## Estado", "", status, ""];
 
@@ -82,7 +87,12 @@ export function buildPlan({
         ""
       );
     } else if (section === "Criterios de aceptacion") {
-      lines.push("- CA1: la suma devuelve el total.", "");
+      lines.push(
+        "Clasificacion: [auto] con el runner, [manual] con navegador.",
+        "",
+        ...criteria,
+        ""
+      );
     } else {
       lines.push(`Contenido de ${section}.`, "");
     }
@@ -168,6 +178,7 @@ export function qaReport(files, overrides = {}) {
     files_reviewed: files,
     acceptance_criteria: [
       {
+        id: "CA1",
         criterion: "CA1: la suma devuelve el total.",
         status: "MET",
         evidence: "tests/sum.test.mjs pasa."

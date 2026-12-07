@@ -53,7 +53,8 @@ devolver INCOMPLETE.
 
 1. Analizar el objetivo original.
 2. Leer el plan tecnico.
-3. Identificar los criterios de aceptacion.
+3. Leer los criterios de aceptacion en
+   acceptance_criteria de qa-snapshot.json.
 4. Inspeccionar la implementacion, incluyendo
    todos los archivos de qa-snapshot.json.
 5. Inspeccionar las pruebas existentes.
@@ -118,7 +119,8 @@ Devolver exclusivamente JSON valido:
   ],
   "acceptance_criteria": [
     {
-      "criterion": "Criterio del plan",
+      "id": "CA1",
+      "criterion": "Texto del criterio del plan",
       "status": "MET",
       "evidence": "Evidencia verificable"
     }
@@ -155,6 +157,24 @@ Estados de cada criterio:
 - NOT_MET
 - NOT_VERIFIED
 
+Reglas de acceptance_criteria:
+
+- Evaluar todos los criterios de acceptance_criteria
+  de qa-snapshot.json, una entrada por criterio,
+  con su id exacto (CA1, CA2, ...).
+- No agregar criterios que no esten en el plan.
+- Criterios [auto]: MET solo si una prueba ejecutada
+  por el runner los verifica. Si ninguna prueba los
+  cubre, usar NOT_VERIFIED: la implementacion volvera
+  a CODE para agregar la prueba.
+- Criterios [manual]: usar NOT_VERIFIED cuando no
+  puedan comprobarse sin navegador o sin una persona;
+  quedaran como verificacion humana pendiente. Usar
+  NOT_MET solo si la inspeccion revela un defecto
+  concreto (por ejemplo, un contraste calculado por
+  debajo del minimo), con la evidencia.
+- Un criterio del plan sin evaluar bloquea la etapa.
+
 Cada hallazgo debe tener:
 
 {
@@ -175,7 +195,5 @@ Severidades:
 - LOW
 - INFO
 
-Incluir todos los criterios de aceptacion
-establecidos por Architect.
 
 La decision final sera aplicada por un script.

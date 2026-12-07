@@ -166,3 +166,82 @@ export function readUiUxFlag(sections) {
 
   return match ? match[1] === "true" : null;
 }
+
+/**
+ * @typedef {object} AcceptanceCriterion
+ * @property {string} id Identificador, por ejemplo CA1.
+ * @property {"auto" | "manual"} type
+ *   auto: verificable con el runner de pruebas del perfil.
+ *   manual: requiere navegador o juicio humano.
+ * @property {string} text
+ */
+
+// Formato esperado: "- [auto] CA1: texto" o "- [manual] CA2: texto".
+// Se toleran "*", "+" o numeracion como marcador, mayusculas en la
+// etiqueta, enfasis alrededor del identificador y "-" o "." como
+// separador.
+const CRITERION_PATTERN =
+  /^\[(auto|manual)\]\s*[*_`]*(CA-?\d+)[*_`]*\s*[:.\-–—]\s*(.+)$/i;
+
+/**
+ * Lee los criterios de la seccion "Criterios de aceptacion".
+ * Solo se consideran los elementos de lista; el resto del texto
+ * de la seccion se ignora.
+ *
+ * @param {PlanSection[]} sections
+ * @returns {{ criteria: AcceptanceCriterion[], problems: string[] }}
+ */
+export function parseAcceptanceCriteria(sections) {
+  const section = getSection(sections, "Criterios de aceptacion");
+  /** @type {AcceptanceCriterion[]} */
+  const criteria = [];
+  /** @type {string[]} */
+  const problems = [];
+
+  if (!section) {
+    return {
+      criteria,
+      problems: ["Falta una seccion del plan: Criterios de aceptacion"]
+    };
+  }
+
+  for (const line of section.lines) {
+    const item = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
+
+    if (!item) {
+      continue;
+    }
+
+    const content = item[1].trim();
+    const match = content.match(CRITERION_PATTERN);
+
+    if (!match) {
+      problems.push(`Criterio sin clasificar: ${content}`);
+      continue;
+    }
+
+    const id = match[2].toUpperCase().replace("-", "");
+
+    if (criteria.some(criterion => criterion.id === id)) {
+      problems.push(`Criterio duplicado: ${id}`);
+      continue;
+    }
+
+    criteria.push({
+      id,
+      type: /** @type {"auto" | "manual"} */ (match[1].toLowerCase()),
+      text: match[3].trim()
+    });
+  }
+
+  if (criteria.length === 0 && problems.length === 0) {
+    problems.push("El plan no define criterios de aceptacion.");
+  } else if (
+    problems.length === 0 &&
+    !criteria.some(criterion => criterion.type === "auto")
+  ) {
+    problems.push("El plan debe incluir al menos un criterio [auto].");
+  }
+
+  return { criteria, problems };
+}

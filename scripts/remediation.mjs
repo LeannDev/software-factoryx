@@ -219,6 +219,13 @@ const adapters = {
     assessAuditCoverage(result, qa, "assessment_status");
     assessSnapshotPolicy(result, "qa-snapshot.json", "qa.json", context);
 
+    if (
+      !Array.isArray(qa.missing_criteria) ||
+      qa.missing_criteria.length > 0
+    ) {
+      result.reasons.push("Evaluacion incompleta: faltan criterios.");
+    }
+
     assert(
       Array.isArray(qa.unmet_criteria) &&
       Array.isArray(qa.blocking_findings),
