@@ -316,7 +316,7 @@ saber de globs.
   transiciones que dependen de él.
 - `policies/code.json`, `policies/qa.json`: versión 2.
 - Agentes, `prompts/reviewer.md`, skill y `CLAUDE.md`: según la sección 7.
-- `docs/plan-mejoras.md`: cerrar la decisión pendiente 3 y el pendiente de
+- `docs/roadmap/plan-mejoras.md`: cerrar la decisión pendiente 3 y el pendiente de
   `minimum_passed_tests`.
 
 ## 9. Tests

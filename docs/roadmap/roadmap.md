@@ -1,0 +1,54 @@
+# Roadmap
+
+Estado de la Etapa 1 (flujo de INPUT a MAIN) y próximos pasos. El detalle
+histórico de cada fase, con sus decisiones, está en
+[plan-mejoras.md](plan-mejoras.md).
+
+## Etapa 1: completada
+
+| Fase | Contenido | Estado | Diseño |
+|---|---|---|---|
+| F0 | Tests propios y lib compartida | Completada | [plan-mejoras.md#f0](plan-mejoras.md#f0-base-tests-propios-y-lib-compartida) |
+| F1 | Encabezados del plan y umbral de QA | Completada | [plan-mejoras.md#f1](plan-mejoras.md#f1-arreglos-rápidos) |
+| F2 | Criterios `[auto]`/`[manual]` | Completada | [plan-mejoras.md#f2](plan-mejoras.md#f2-criterios-automanual) |
+| F3 | Autocorrección en CODE, UI/UX y QA | Completada | [F3-autocorreccion.md](../task/completed/F3-autocorreccion.md) |
+| F3.1 | REVIEWER en la autocorrección | Completada | [plan-mejoras.md#f31](plan-mejoras.md#f31-reviewer-en-la-autocorrección) |
+| F6 | RISK_ASSESSOR, decisión humana y MAIN | Completada | [F6-risk-assessor-y-main.md](../task/completed/F6-risk-assessor-y-main.md) |
+| F4 | Perfiles por stack (Node, Python, Django) | Completada | [F4-perfiles-por-stack.md](../task/completed/F4-perfiles-por-stack.md) |
+| F5 | Suite de navegador (Playwright y axe-core) | Completada | [F5-navegador.md](../task/completed/F5-navegador.md) |
+
+Orden de ejecución: F0, F1, F3, F2, F3.1, F6, F4, F5.
+
+## Pendiente para cerrar la Etapa 1
+
+Ver [task/pending](../task/pending/).
+
+- Corrida real del flujo completo sobre un proyecto Django
+  ([001](../task/pending/001-corrida-real-django.md)).
+- Corrida real del flujo completo con la suite de navegador
+  ([002](../task/pending/002-corrida-real-navegador.md)).
+- `// @ts-check` en `scripts/lib/codex-runner.mjs`
+  ([003](../task/pending/003-ts-check-codex-runner.md)).
+- Repositorio remoto y publicación de la rama
+  ([004](../task/pending/004-repositorio-remoto.md)).
+
+## Etapa 2: propuesta
+
+Según el diagrama original ([flowchart](../architecture/flowchart.md)), lo
+que sigue a MAIN todavía no está implementado:
+
+- **CI/CD**: ejecutar la suite del proyecto objetivo en un pipeline después
+  de MAIN, y devolver los fallos a la factory como una tarea nueva.
+- **STAGING**: desplegar en un entorno de prueba y verificar con la suite
+  de navegador contra la URL real.
+- **Distribución del plugin**: publicarlo en un marketplace de Claude Code
+  en lugar de cargarlo con `--plugin-dir`.
+
+## Fuera de alcance por ahora
+
+- Reescribir la factory en otro lenguaje: Node está garantizado donde corre
+  Claude Code, no choca con los entornos de los proyectos objetivo y
+  permite iterar sin compilar.
+- Usar la extensión Claude in Chrome dentro del pipeline: no es
+  determinista y opera sobre el navegador real del usuario. Sirve para
+  verificar a mano los criterios `[manual]`.

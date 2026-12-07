@@ -44,7 +44,7 @@ Los tests de Python usan un intérprete falso en `<repo>/.venv/bin/python` (`use
 
 `skills/desarrollo/SKILL.md` es el orquestador: le indica a Claude ejecutar las etapas en orden estricto
 `INPUT → ARCHITECT → BUILDER → CODE → SECURITY → (autocorrección) → UI/UX → QA → REVIEWER → RISK_ASSESSOR → MAIN`.
-`docs/software_factory_flow.jpg` muestra el diagrama. Principio rector: la persona interviene solo en riesgo alto, dentro de RISK_ASSESSOR; todo bloqueo se corrige automáticamente o llega a RISK_ASSESSOR como decisión. CI/CD, STAGING y lo posterior no están implementados.
+`docs/architecture/software_factory_flow.jpg` muestra el diagrama. Principio rector: la persona interviene solo en riesgo alto, dentro de RISK_ASSESSOR; todo bloqueo se corrige automáticamente o llega a RISK_ASSESSOR como decisión. CI/CD, STAGING y lo posterior no están implementados.
 
 Reparto de responsabilidades (principio central del diseño):
 
@@ -94,4 +94,4 @@ Además de la transición, `update-task.mjs` hace verificaciones cruzadas por et
 - Escribir archivos de estado nuevos con `flag: "wx"` cuando no deban sobrescribirse.
 - Las instrucciones de la skill y de los agentes son contratos estrictos (rutas de archivos, nombres de informes, decisiones): si se cambia un nombre de archivo o un campo en un script, actualizar también `skills/desarrollo/SKILL.md` y el agente afectado.
 - `hooks/hooks.json` registra el guardia de la decisión humana (PreToolUse sobre Bash y herramientas de escritura).
-- `docs/plan-mejoras.md` tiene el plan de mejoras en curso (fases F0–F5) y sus decisiones pendientes.
+- `docs/roadmap/plan-mejoras.md` tiene el plan de mejoras en curso (fases F0–F5) y sus decisiones pendientes.

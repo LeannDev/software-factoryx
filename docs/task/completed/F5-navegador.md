@@ -278,7 +278,7 @@ las tareas con interfaz (ver D6).
 - `policies/profiles/*.json`, `policies/qa.json`, `policies/ui-ux.json`,
   `policies/remediation.json`.
 - Agentes `architect`, `code`, `ui-ux`, `qa`; skill; `CLAUDE.md`;
-  `docs/plan-mejoras.md`.
+  `docs/roadmap/plan-mejoras.md`.
 
 ## 7. Tests
 

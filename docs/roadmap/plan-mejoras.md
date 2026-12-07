@@ -25,7 +25,7 @@ Origen: pruebas del flujo completo hasta REVIEWER, en las que se detectaron:
 
 Orden de ejecución: F0, F1, F3, F2, F3.1, F6, F4, F5.
 
-Principio rector (diagrama `docs/software_factory_flow.jpg`): la persona
+Principio rector (diagrama `docs/architecture/software_factory_flow.jpg`): la persona
 interviene solo en ALTO RIESGO, dentro de RISK_ASSESSOR. QA, REVIEWER y
 RISK_ASSESSOR devuelven trabajo a BUILDER. Ningún bloqueo corregible debe
 terminar la tarea: o se corrige, o llega a RISK_ASSESSOR como decisión.
@@ -105,7 +105,7 @@ bloquea y detiene el flujo, porque es un error del informe y no del código.
 
 ## F3: Autocorrección generalizada
 
-Estado: completada. Diseño aprobado e implementado en `docs/diseno-f3.md`.
+Estado: completada. Diseño aprobado e implementado en `docs/task/completed/F3-autocorreccion.md`.
 Incluye la ejecución de pruebas en CODE, que surgió de las pruebas reales del
 flujo (tests escritos sin ejecutar que fallaban recién en QA). Se adelantó a F2.
 
@@ -155,7 +155,7 @@ de Codex (REV-001) sobre una disyuntiva del objetivo, sin camino de vuelta.
 ## F6: RISK_ASSESSOR y MAIN
 
 Estado: completada. Diseño aprobado con las recomendaciones D1 a D5 en
-`docs/diseno-f6.md`. Ideas originales:
+`docs/task/completed/F6-risk-assessor-y-main.md`. Ideas originales:
 
 - RISK_ASSESSOR clasifica la tarea en riesgo bajo o alto de forma
   determinista, a partir de los informes: hallazgos no bloqueantes,
@@ -173,7 +173,7 @@ Estado: completada. Diseño aprobado con las recomendaciones D1 a D5 en
 ## F4: Perfiles por stack
 
 Estado: completada. Diseño aprobado con las recomendaciones D1 a D6 en
-`docs/diseno-f4.md`. Perfiles `node`, `python-pytest` y `python-django`;
+`docs/task/completed/F4-perfiles-por-stack.md`. Perfiles `node`, `python-pytest` y `python-django`;
 el perfil se detecta en INPUT. Queda pendiente la corrida real sobre un
 proyecto Django (en esta máquina no hay pytest).
 
@@ -203,7 +203,7 @@ proyecto Django (en esta máquina no hay pytest).
 ## F5: Perfil de navegador
 
 Estado: completada. Diseño aprobado con las recomendaciones D1 a D6 en
-`docs/diseno-f5.md`. Fixtures probados con Playwright, pytest-playwright y
+`docs/task/completed/F5-navegador.md`. Fixtures probados con Playwright, pytest-playwright y
 axe-core reales (`tests/browser-real.test.mjs`). Queda pendiente la corrida
 real del flujo completo sobre un proyecto con interfaz.
 

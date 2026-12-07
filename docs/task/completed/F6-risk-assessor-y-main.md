@@ -31,7 +31,7 @@ decida si el cambio se integra. Y toda detención de la autocorrección (un
 CODE no puede resolver) termina la tarea en lugar de convertirse en una
 decisión.
 
-Objetivo (diagrama `docs/software_factory_flow.jpg`): que el flujo llegue
+Objetivo (diagrama `docs/architecture/software_factory_flow.jpg`): que el flujo llegue
 siempre a RISK_ASSESSOR. Si el riesgo es bajo, MAIN integra solo. Si es alto,
 una persona decide. La persona interviene **solo** ahí.
 

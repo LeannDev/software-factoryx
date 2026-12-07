@@ -241,5 +241,5 @@ marcador fuera del repositorio que el test crea entre ambas etapas.
 
 - REVIEWER dentro de la autocorrección.
 - Criterios `[auto]`/`[manual]` (F2): hasta entonces, `NOT_VERIFIED` detiene
-  el flujo. Ya implementado: ver F2 en `docs/plan-mejoras.md`.
+  el flujo. Ya implementado: ver F2 en `docs/roadmap/plan-mejoras.md`.
 - Migrar tareas en curso creadas antes de F3.
