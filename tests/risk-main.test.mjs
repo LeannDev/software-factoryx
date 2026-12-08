@@ -272,6 +272,12 @@ test("escalacion desde SECURITY: no se puede aprobar; DEVOLVER vuelve a CODE", t
   assert.equal(fixPlan.human_instructions, "Validar la entrada y agregar src/check.mjs.");
   assert.equal(fixPlan.allow_new_files, true);
   assert.equal(fixPlan.findings[0].id, "SEC-001");
+  // Contexto de la correccion, igual que en la autocorreccion.
+  assert.deepEqual(Object.keys(fixPlan.previous_baseline).sort(), repo.changedFiles().sort());
+  assert.deepEqual(fixPlan.previous_corrections, []);
+  assert.equal(fixPlan.last_correction, null);
+  assert.equal(fixPlan.existing_tests.base_commit, repo.task().base_commit);
+  assert.ok(fixPlan.constraints.some(item => /existing_tests/.test(item)));
 
   for (const name of ["risk.json", "decision.json", "escalation.json", "security.json"]) {
     assert.ok(fs.existsSync(repo.taskFile(`attempts/000/${name}`)), name);

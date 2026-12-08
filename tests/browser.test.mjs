@@ -147,6 +147,25 @@ test("navegador: una prueba e2e fallida bloquea CODE y es corregible", t => {
   assert.equal(failure.existing_test, false);
 });
 
+test("navegador: el fix-plan lista las e2e existentes, primero las relacionadas", t => {
+  const { repo } = useBrowserRepo(t, {
+    cases: [{ name: "muestra el titulo", kind: "failure" }]
+  }, {
+    commit: {
+      "tests/e2e/encabezado.spec.mjs": "// Visita index.html\n",
+      "tests/e2e/pie.spec.mjs": "// Sin referencias\n"
+    }
+  });
+
+  toCode(repo);
+  assert.equal(repo.run("remediation.mjs", [repo.taskId]).json.decision, "RETRY");
+
+  assert.deepEqual(repo.readTaskFile("fix-plan.json").existing_tests.files, [
+    { file: "tests/e2e/encabezado.spec.mjs", kind: "e2e", related: true },
+    { file: "tests/e2e/pie.spec.mjs", kind: "e2e", related: false }
+  ]);
+});
+
 test("navegador: las pruebas unitarias fallidas evitan ejecutar el navegador", t => {
   const { repo, calls } = useBrowserRepo(t);
   const code = toCode(repo, {

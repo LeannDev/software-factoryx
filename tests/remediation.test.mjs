@@ -563,3 +563,77 @@ test("un fallo de prueba repetido tras la correccion detiene el flujo", t => {
     result.json.reasons.join("\n")
   );
 });
+
+// ---- Contexto de la correccion: historial, diff y pruebas existentes --
+
+test("fix-plan: incluye las pruebas existentes, el historial y el diff de la ultima correccion", t => {
+  const repo = useRepo(t);
+  repo.commit({
+    "tests/legado.test.mjs": '// Cubre sum.mjs\nimport test from "node:test";\ntest("legado", () => {});\n',
+    "tests/otro.test.mjs": 'import test from "node:test";\ntest("otro", () => {});\n',
+    "docs/nota.md": "No es una prueba.\n"
+  }, "pruebas existentes");
+  repo.toQaPending();
+  reviewerBlocked(t, repo, [reviewFinding()]);
+  assert.equal(remediate(repo).json.decision, "RETRY");
+
+  // Primera correccion: sin historial ni diff, con las pruebas existentes.
+  const first = repo.readTaskFile("fix-plan.json");
+  assert.deepEqual(first.previous_corrections, []);
+  assert.equal(first.last_correction, null);
+  assert.ok(!fs.existsSync(repo.taskFile("last-correction.diff")));
+  assert.deepEqual(Object.keys(first.previous_baseline).sort(), ["src/sum.mjs", "tests/sum.test.mjs"]);
+  assert.equal(first.existing_tests.total, 2);
+  assert.deepEqual(first.existing_tests.files, [
+    { file: "tests/legado.test.mjs", kind: "unit", related: true },
+    { file: "tests/otro.test.mjs", kind: "unit", related: false }
+  ]);
+  assert.ok(first.constraints.some(item => /existing_tests/.test(item)));
+
+  assert.equal(fix(repo, { "src/sum.mjs": FIXED_SUM }, {
+    summary: "Corregido REV-001 invirtiendo los operandos."
+  }).status, 0);
+  reauditUntilReviewer(t, repo, [reviewFinding({ id: "REV-002", category: "PERFORMANCE" })]);
+  assert.equal(remediate(repo).json.decision, "RETRY");
+
+  // Segunda correccion: historial de la primera y su diff.
+  const second = repo.readTaskFile("fix-plan.json");
+  assert.equal(second.previous_corrections.length, 1);
+
+  const [entry] = second.previous_corrections;
+  assert.equal(entry.attempt, 1);
+  assert.equal(entry.source_stage, "REVIEWER");
+  assert.deepEqual(entry.problems, ["REV-001 MEDIUM src/sum.mjs:1: Descripcion."]);
+  assert.equal(entry.code_response.summary, "Corregido REV-001 invirtiendo los operandos.");
+  assert.deepEqual(entry.code_response.files_modified, ["src/sum.mjs"]);
+
+  assert.deepEqual(second.last_correction.files, { "src/sum.mjs": "modified" });
+  assert.equal(second.last_correction.diff_file, repo.taskFile("last-correction.diff"));
+
+  const diff = fs.readFileSync(repo.taskFile("last-correction.diff"), "utf8");
+  assert.match(diff, /### src\/sum\.mjs/);
+  assert.match(diff, /-  return a \+ b;/);
+  assert.match(diff, /\+  return b \+ a;/);
+
+  // Tercera correccion: el diff anterior se archiva y el nuevo solo
+  // muestra lo que cambio en la segunda.
+  assert.equal(fix(repo, {
+    "src/sum.mjs": FIXED_SUM,
+    "tests/extra.test.mjs": 'import test from "node:test";\ntest("extra", () => {});\n'
+  }, { files_created: ["tests/extra.test.mjs"], files_modified: [] }).status, 0);
+  // En la revision repetida, el hallazgo esta en lo cambiado (archivo nuevo).
+  reauditUntilReviewer(t, repo, [
+    reviewFinding({ id: "REV-003", category: "TESTS", file: "tests/extra.test.mjs" })
+  ]);
+  assert.equal(remediate(repo).json.decision, "RETRY");
+
+  assert.ok(fs.existsSync(repo.taskFile("attempts/002/last-correction.diff")));
+
+  const third = repo.readTaskFile("fix-plan.json");
+  assert.deepEqual(third.previous_corrections.map(item => item.attempt), [1, 2]);
+  assert.deepEqual(third.last_correction.files, { "tests/extra.test.mjs": "new" });
+  assert.match(
+    fs.readFileSync(repo.taskFile("last-correction.diff"), "utf8"),
+    /### tests\/extra\.test\.mjs\n\(archivo creado en la ultima correccion\)/
+  );
+});

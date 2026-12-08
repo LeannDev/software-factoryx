@@ -248,7 +248,23 @@ rutas permitidas del perfil (profile-summary.md).
 En este modo:
 
 1. Leer el plan original de Architect.
-2. Leer fix-plan.json completo.
+2. Leer fix-plan.json completo, incluido el
+   contexto de la correccion:
+   - previous_corrections: lo que se pidio en cada
+     correccion anterior y lo que respondiste. No
+     deshacer una correccion previa al hacer esta:
+     si la nueva la contradice, devolver BLOCKED y
+     explicarlo en blockers.
+   - last_correction: si no es null, diff_file es
+     el diff de lo que cambio en la ultima
+     correccion. Leerlo primero: si el problema
+     actual es una regresion, la causa suele estar
+     ahi.
+   - existing_tests: pruebas que ya existian antes
+     de la tarea (unit o e2e; related: mencionan un
+     archivo de la tarea). Deben seguir pasando. Si
+     tocas archivos de interfaz, verificar las e2e
+     con run-tests.mjs --browser antes de entregar.
 3. Corregir todos los problemas indicados:
    - findings: hallazgos de SECURITY, UI/UX, QA o
      REVIEWER. Corregir la causa en el archivo

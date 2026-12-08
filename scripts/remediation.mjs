@@ -37,6 +37,11 @@ import {
   updateTask,
   writeJson
 } from "./lib/common.mjs";
+import {
+  EXISTING_TESTS_CONSTRAINT,
+  LAST_CORRECTION_FILE,
+  buildCorrectionContext
+} from "./lib/correction-context.mjs";
 import { loadTaskProfile } from "./lib/profile.mjs";
 
 const taskId = process.argv[2];
@@ -575,6 +580,20 @@ try {
       reports.push("fix-plan.json");
     }
 
+    if (fs.existsSync(path.join(taskDir, LAST_CORRECTION_FILE))) {
+      reports.push(LAST_CORRECTION_FILE);
+    }
+
+    // Historial, diff de la ultima correccion y pruebas existentes: se
+    // leen antes de archivar los informes del intento actual.
+    const correction = buildCorrectionContext({
+      root,
+      taskDir,
+      task,
+      profile,
+      current
+    });
+
     fs.mkdirSync(attemptsRoot, { recursive: true });
 
     archiveDir = path.join(attemptsRoot, previousAttempt);
@@ -603,6 +622,7 @@ try {
         assessment.test_failures,
         policy.max_feedback_bytes
       ),
+      ...correction.fields,
       constraints: [
         "Respetar el plan original.",
         "Corregir todos los problemas indicados.",
@@ -613,6 +633,7 @@ try {
           : "No crear archivos nuevos.",
         "No ampliar el alcance.",
         "No eliminar, omitir ni debilitar pruebas para que pasen.",
+        EXISTING_TESTS_CONSTRAINT,
         "No modificar configuraciones.",
         "No agregar dependencias."
       ]
@@ -645,6 +666,14 @@ try {
 
     for (const name of reports) {
       fs.unlinkSync(path.join(taskDir, name));
+    }
+
+    if (correction.diff !== null) {
+      fs.writeFileSync(
+        path.join(taskDir, LAST_CORRECTION_FILE),
+        correction.diff,
+        { flag: "wx" }
+      );
     }
 
     const remediation = {

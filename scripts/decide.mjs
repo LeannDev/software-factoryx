@@ -15,6 +15,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { createSnapshot, git, sha256 } from "./lib/integrity.mjs";
 import {
+  EXISTING_TESTS_CONSTRAINT,
+  LAST_CORRECTION_FILE,
+  buildCorrectionContext
+} from "./lib/correction-context.mjs";
+import { loadTaskProfile } from "./lib/profile.mjs";
+import {
   REMEDIABLE_STAGES,
   STAGE_FILES,
   attemptCount,
@@ -167,13 +173,24 @@ try {
 
     assert(!fs.existsSync(archiveDir), "El intento anterior ya fue archivado.");
 
+    // Historial, diff de la ultima correccion y pruebas existentes:
+    // antes de archivar los informes del intento actual.
+    const correction = buildCorrectionContext({
+      root,
+      taskDir,
+      task,
+      profile: loadTaskProfile(root, task),
+      current
+    });
+
     writeJson(decisionFile, record);
 
     // Archivar todos los informes del intento y retirarlos.
     const reports = [
       ...REMEDIABLE_STAGES.flatMap(stage => STAGE_FILES[stage]),
       ...RISK_FILES,
-      "fix-plan.json"
+      "fix-plan.json",
+      LAST_CORRECTION_FILE
     ].filter(name => fs.existsSync(path.join(taskDir, name)));
 
     fs.mkdirSync(archiveDir, { recursive: true });
@@ -194,6 +211,14 @@ try {
       fs.unlinkSync(path.join(taskDir, name));
     }
 
+    if (correction.diff !== null) {
+      fs.writeFileSync(
+        path.join(taskDir, LAST_CORRECTION_FILE),
+        correction.diff,
+        { flag: "wx" }
+      );
+    }
+
     const nextAttempt = attempt + 1;
     const allowedFiles = current.files.map(item => item.file).sort();
 
@@ -212,12 +237,14 @@ try {
       findings: risk.escalation?.findings ?? [],
       unmet_criteria: risk.escalation?.unmet_criteria ?? [],
       test_failures: risk.escalation?.test_failures ?? [],
+      ...correction.fields,
       constraints: [
         "Seguir las indicaciones de human_instructions: las escribio la persona que decide.",
         "Respetar el plan original salvo donde las indicaciones lo cambien.",
         "Se pueden crear archivos nuevos dentro de las rutas permitidas por el perfil (profile-summary.md).",
         "No ampliar el alcance mas alla de las indicaciones.",
         "No eliminar, omitir ni debilitar pruebas para que pasen.",
+        EXISTING_TESTS_CONSTRAINT,
         "No modificar configuraciones.",
         "No agregar dependencias."
       ]

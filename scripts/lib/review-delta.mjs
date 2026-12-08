@@ -150,9 +150,17 @@ function changedRanges(diff) {
  * @param {string} root
  * @param {{ attempt: string, baseline: Record<string, string> } | null} previous
  * @param {Record<string, string>} current
+ * @param {object} [options]
+ * @param {string} [options.newFileNote] Texto del diff para un archivo
+ *   nuevo, segun quien lo lea (Codex o CODE).
  * @returns {{ delta: any, diff: string | null }}
  */
-export function computeDelta(root, previous, current) {
+export function computeDelta(
+  root,
+  previous,
+  current,
+  { newFileNote = "archivo nuevo desde la revision anterior: revisarlo completo" } = {}
+) {
   if (!previous) {
     return {
       delta: { mode: "full", reason: "Primera revision de REVIEWER en la tarea." },
@@ -183,7 +191,7 @@ export function computeDelta(root, previous, current) {
 
     if (!before) {
       files[file] = { status: "new" };
-      sections.push(`### ${file}\n(archivo nuevo desde la revision anterior: revisarlo completo)\n`);
+      sections.push(`### ${file}\n(${newFileNote})\n`);
       continue;
     }
 

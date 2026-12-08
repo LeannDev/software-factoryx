@@ -1143,7 +1143,8 @@ Informar:
 - No reiniciar contadores.
 - No eliminar archivos de attempts/.
 - No modificar directamente remediation.json.
-- No modificar directamente fix-plan.json.
+- No modificar directamente fix-plan.json ni
+  last-correction.diff.
 - No sobrescribir informes archivados.
 - No continuar ante errores de integridad.
 
