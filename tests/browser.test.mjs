@@ -139,6 +139,12 @@ test("navegador: una prueba e2e fallida bloquea CODE y es corregible", t => {
 
   const remediation = repo.run("remediation.mjs", [repo.taskId]);
   assert.equal(remediation.json.decision, "RETRY", remediation.stdout + remediation.stderr);
+
+  // CODE recibe el spec con su ruta y si es una prueba existente.
+  const [failure] = repo.readTaskFile("fix-plan.json").test_failures;
+  assert.equal(failure.file, "tests/e2e/home.spec.mjs");
+  assert.equal(failure.spec_path, repo.path("tests/e2e/home.spec.mjs"));
+  assert.equal(failure.existing_test, false);
 });
 
 test("navegador: las pruebas unitarias fallidas evitan ejecutar el navegador", t => {

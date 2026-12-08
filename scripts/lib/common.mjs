@@ -15,6 +15,9 @@ export const SCRIPTS_DIR = path.resolve(
 /** Raiz del plugin (contiene policies/, prompts/, schemas/). */
 export const PLUGIN_ROOT = path.dirname(SCRIPTS_DIR);
 
+// Registro de las ejecuciones de run-tests.mjs (runner acotado de CODE).
+export const TEST_RUNS_FILE = "test-runs.json";
+
 export const TASK_ID_PATTERN = /^SF-\d{8}-[a-f0-9-]{12}$/;
 
 /**

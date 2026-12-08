@@ -263,7 +263,7 @@ test("CODE: un informe BLOCKED bloquea", t => {
   assert.equal(repo.state(), "CODE:blocked");
 });
 
-test("CODE: no puede declarar pruebas ejecutadas", t => {
+test("CODE: no puede declarar pruebas ejecutadas sin el runner", t => {
   const repo = useRepo(t);
   codeRunning(repo);
   repo.writeSources();
@@ -271,6 +271,6 @@ test("CODE: no puede declarar pruebas ejecutadas", t => {
   const result = repo.run("finalize-code.mjs", [repo.taskId]);
 
   assert.equal(result.status, 1);
-  assert.match(result.json.error, /no tiene permitido ejecutar pruebas/);
+  assert.match(result.json.error, /sin ejecuciones de run-tests\.mjs/);
   assert.equal(repo.state(), "CODE:running");
 });

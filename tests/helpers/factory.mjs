@@ -682,7 +682,11 @@ export function usePythonRepo(t, config, extraFiles = {}) {
 
 // Logica comun de los ejecutables falsos de navegador: escribe el JUnit y
 // los registros del fixture segun la configuracion.
-//   cases:        [{ name, kind? }] del JUnit (kind: failure, skipped).
+//   cases:        [{ name, kind?, classname?, error_context? }] del JUnit
+//                 (kind: failure, skipped). classname imita el spec
+//                 relativo a testDir; error_context escribe un
+//                 error-context.md en los resultados y lo cita en el
+//                 fallo con una ruta relativa al directorio del spec.
 //   violations:   [{ id, impact, viewports? }] en todos los registros.
 //   overflow:     viewports con desborde horizontal.
 //   skip_records: no escribir registros (prueba que no uso el fixture).
@@ -693,9 +697,16 @@ export const FAKE_BROWSER_LOGIC = [
   '  const viewports = process.env.SF_BROWSER_VIEWPORTS.split(",").map(Number);',
   "  const cases = config.cases;",
   '  const count = kind => cases.filter(item => item.kind === kind).length;',
-  "  const body = cases.map(item => {",
-  '    const open = `<testcase classname="tests/e2e/home.spec.mjs" name="${item.name}">`;',
-  '    if (item.kind === "failure") return `${open}<failure message="no se encontro el titulo">detalle</failure></testcase>`;',
+  "  const body = cases.map((item, index) => {",
+  '    const open = `<testcase classname="${item.classname ?? "tests/e2e/home.spec.mjs"}" name="${item.name}">`;',
+  '    let detail = "detalle";',
+  "    if (item.error_context) {",
+  '      const context = path.join(artifacts, "results", `caso-${index}`, "error-context.md");',
+  "      fs.mkdirSync(path.dirname(context), { recursive: true });",
+  '      fs.writeFileSync(context, "# Contexto del error\\n");',
+  '      detail += `\\nError Context: ${path.relative(path.join(process.cwd(), "tests", "e2e"), context)}`;',
+  "    }",
+  '    if (item.kind === "failure") return `${open}<failure message="no se encontro el titulo">${detail}</failure></testcase>`;',
   '    if (item.kind === "skipped") return `${open}<skipped/></testcase>`;',
   "    return `${open}</testcase>`;",
   '  }).join("");',

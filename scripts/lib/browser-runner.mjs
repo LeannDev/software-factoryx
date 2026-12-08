@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { parseJunit } from "./junit.mjs";
 import { AXE_IMPACTS, interfaceFiles } from "./interface.mjs";
 import { execute, expandArgs, findTestFiles } from "./qa-runner.mjs";
@@ -57,6 +58,81 @@ function truncate(text) {
  */
 export function browserArtifactsDir(taskDir, attempt) {
   return path.join(taskDir, "browser", String(attempt).padStart(3, "0"));
+}
+
+/**
+ * Indica si un archivo existia en el commit base: una prueba existente no
+ * es de la tarea y CODE no la puede modificar para que pase.
+ *
+ * @param {string} root
+ * @param {string | null} baseCommit
+ * @param {string} file
+ * @returns {boolean | null} null si no se pudo determinar.
+ */
+function existedAtBase(root, baseCommit, file) {
+  if (typeof baseCommit !== "string" || !/^[0-9a-f]{40,64}$/.test(baseCommit)) {
+    return null;
+  }
+
+  const result = spawnSync(
+    "git",
+    ["cat-file", "-e", `${baseCommit}:${file}`],
+    { cwd: root, encoding: "utf8", shell: false }
+  );
+
+  return result.error ? null : result.status === 0;
+}
+
+/**
+ * Completa un fallo e2e con lo que CODE necesita para ubicarlo: la ruta
+ * del spec (Playwright la informa relativa a su testDir), si la prueba ya
+ * existia antes de la tarea y la ruta absoluta del contexto del error.
+ *
+ * @param {any} failure Fallo de parseJunit.
+ * @param {object} context
+ * @param {string} context.root
+ * @param {string[]} context.testFiles Specs descubiertos, relativos a root.
+ * @param {string | null} context.baseCommit
+ */
+function describeE2eFailure(failure, { root, testFiles, baseCommit }) {
+  const detail = String(failure.detail ?? "");
+  const first = detail.split(/\r?\n/)[0];
+  const separator = first.indexOf("::");
+  const spec = (separator === -1 ? first : first.slice(0, separator))
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "");
+
+  const file = spec === ""
+    ? undefined
+    : testFiles.find(item => item === spec || item.endsWith(`/${spec}`));
+
+  /** @type {Record<string, unknown>} */
+  const extra = {};
+
+  if (file) {
+    extra.file = file;
+    extra.spec_path = path.join(root, file);
+    extra.existing_test = existedAtBase(root, baseCommit, file);
+  }
+
+  // Playwright escribe la ruta relativa al directorio desde el que
+  // resuelve el spec; se prueba contra el spec y contra la raiz.
+  const context = detail.match(/Error Context:\s*(\S+)/);
+
+  if (context) {
+    const candidates = [
+      ...(file ? [path.resolve(root, path.dirname(file), context[1])] : []),
+      path.resolve(root, context[1])
+    ];
+    const found = candidates.find(item => fs.existsSync(item));
+
+    if (found) {
+      extra.error_context = found;
+    }
+  }
+
+  return { ...failure, ...extra, kind: "e2e_failed" };
 }
 
 /**
@@ -138,8 +214,23 @@ function readRecords(artifactsDir, viewports) {
  * @param {any} options.qaPolicy Contenido de policies/qa.json.
  * @param {any} options.uiPolicy Contenido de policies/ui-ux.json.
  * @param {any} options.profile Perfil efectivo de la tarea.
+ * @param {string} [options.artifactsDir] Destino de los artefactos. Por
+ *   defecto, el del intento (browserArtifactsDir). run-tests.mjs usa otro
+ *   para no pisar los de finalize-code.mjs.
+ * @param {string | null} [options.baseCommit] Commit base de la tarea,
+ *   para indicar si un spec fallido ya existia.
  */
-export function runBrowser({ root, taskDir, attempt, snapshot, qaPolicy, uiPolicy, profile }) {
+export function runBrowser({
+  root,
+  taskDir,
+  attempt,
+  snapshot,
+  qaPolicy,
+  uiPolicy,
+  profile,
+  artifactsDir: customArtifactsDir,
+  baseCommit = null
+}) {
   const browser = profile.browser;
 
   if (!browser) {
@@ -165,7 +256,7 @@ export function runBrowser({ root, taskDir, attempt, snapshot, qaPolicy, uiPolic
   }
 
   const started = Date.now();
-  const artifactsDir = browserArtifactsDir(taskDir, attempt);
+  const artifactsDir = customArtifactsDir ?? browserArtifactsDir(taskDir, attempt);
   const reportFile = path.join(artifactsDir, "junit.xml");
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-browser-"));
 
@@ -359,7 +450,7 @@ export function runBrowser({ root, taskDir, attempt, snapshot, qaPolicy, uiPolic
     result.counts = parsed.counts;
 
     for (const failure of parsed.failures) {
-      issues.push({ ...failure, kind: "e2e_failed" });
+      issues.push(describeE2eFailure(failure, { root, testFiles, baseCommit }));
     }
 
     if (parsed.counts.fail > 0) {

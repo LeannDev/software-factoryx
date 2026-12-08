@@ -237,6 +237,15 @@ Proporcionarle:
 - Politica de modificacion de archivos.
 - Ruta absoluta de policies/ui-ux.json (reglas de diseno movil
   en mobile_design).
+- Comando del runner de pruebas, con la ruta ya expandida:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/run-tests.mjs" "<task_id>"
+
+- Si el perfil tiene el navegador habilitado, el mismo
+  comando con --browser, que tambien ejecuta la suite de
+  navegador (con un timeout de Bash de 600000 ms):
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/run-tests.mjs" "<task_id>" --browser
 
 Informar que solo puede modificar archivos
 dentro de las rutas permitidas del perfil
@@ -301,6 +310,8 @@ No corregir las infracciones fuera del
 circuito de Autocorreccion.
 No eliminar los cambios.
 No ejecutar las pruebas directamente.
+No ejecutar run-tests.mjs: es el runner del
+especialista CODE.
 
 ### Finalizacion
 
@@ -513,6 +524,15 @@ Proporcionar:
 - Ruta absoluta de policies/ui-ux.json (reglas de diseno movil
   en mobile_design).
 - Numero de intento.
+- Comando del runner de pruebas, con la ruta ya expandida:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/run-tests.mjs" "<task_id>"
+
+- Si el perfil tiene el navegador habilitado, el mismo
+  comando con --browser, que tambien ejecuta la suite de
+  navegador (con un timeout de Bash de 600000 ms):
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/run-tests.mjs" "<task_id>" --browser
 
 Indicar expresamente que debe trabajar
 en modo de correccion.
