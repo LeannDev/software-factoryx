@@ -3,6 +3,7 @@
   "max_human_returns": 2,
   "high_risk": {
     "escalated": true,
+    "plan_conflicts": true,
     "human_returned": true,
     "pending_manual_verification": true,
     "skipped_checks": true,

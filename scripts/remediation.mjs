@@ -40,6 +40,7 @@ import {
 import {
   EXISTING_TESTS_CONSTRAINT,
   LAST_CORRECTION_FILE,
+  OPTIONAL_FINDINGS_CONSTRAINT,
   buildCorrectionContext
 } from "./lib/correction-context.mjs";
 import { loadTaskProfile } from "./lib/profile.mjs";
@@ -591,7 +592,9 @@ try {
       taskDir,
       task,
       profile,
-      current
+      current,
+      sourceStage: sourceStage,
+      requiredFindings: assessment.findings
     });
 
     fs.mkdirSync(attemptsRoot, { recursive: true });
@@ -634,6 +637,7 @@ try {
         "No ampliar el alcance.",
         "No eliminar, omitir ni debilitar pruebas para que pasen.",
         EXISTING_TESTS_CONSTRAINT,
+        OPTIONAL_FINDINGS_CONSTRAINT,
         "No modificar configuraciones.",
         "No agregar dependencias."
       ]

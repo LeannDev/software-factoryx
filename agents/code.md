@@ -265,6 +265,18 @@ En este modo:
      archivo de la tarea). Deben seguir pasando. Si
      tocas archivos de interfaz, verificar las e2e
      con run-tests.mjs --browser antes de entregar.
+   - optional_findings: hallazgos que no
+     bloquearon. Son opcionales: corregir solo los
+     que requieran un cambio pequeno y local, en los
+     archivos autorizados y sin contradecir el plan,
+     despues de los obligatorios. Informar en
+     summary cuales corregiste. No es ampliar el
+     alcance: evita que reaparezcan en cada vuelta.
+   - plan_conflicts: conflictos que declaraste en el
+     intento anterior. Los decide una persona: no
+     resolverlos por tu cuenta. Si un problema
+     obligatorio exige justamente uno de ellos,
+     devolver BLOCKED y explicarlo en blockers.
 3. Corregir todos los problemas indicados:
    - findings: hallazgos de SECURITY, UI/UX, QA o
      REVIEWER. Corregir la causa en el archivo
@@ -336,6 +348,7 @@ sin bloques Markdown, con la siguiente estructura:
   "tests_created": [],
   "tests_executed": true,
   "deviations": [],
+  "plan_conflicts": [],
   "warnings": [],
   "blockers": []
 }
@@ -352,4 +365,23 @@ su registro: declararlo sin haberlo ejecutado
 invalida el informe.
 
 No declarar pruebas exitosas si no fueron ejecutadas.
-s
+
+plan_conflicts (opcional, hasta 10): requisitos del
+plan que no se pueden cumplir sin contradecir una
+prueba existente, otra regla del plan o una
+restriccion de la factory. Cada uno es un objeto:
+
+{
+  "requirement": "RF8: transicion de 0.2s al aparecer",
+  "conflict": "tests/tema.test.mjs solo admite transiciones de transform",
+  "evidence": "Prueba 'ninguna transicion retrasa los colores' (linea 42)"
+}
+
+- Implementar todo lo demas, no elegir por tu
+  cuenta cual regla prevalece y no modificar la
+  prueba para que pase: declarar el conflicto. El
+  estado sigue siendo IMPLEMENTED.
+- La tarea va a una persona, que decide como
+  resolverlo. No repetirlo ademas en deviations.
+- No usarlo para dificultades de implementacion:
+  solo para contradicciones reales y verificables.

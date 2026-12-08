@@ -153,6 +153,18 @@ No certificar conformidad completa con WCAG.
 
 Registrar las limitaciones de la auditoria.
 
+## Conflictos del plan declarados por CODE
+
+Si code.json incluye report.plan_conflicts, cada
+uno es un requisito que CODE no pudo cumplir sin
+contradecir otra restriccion, y que va a decidir
+una persona. No reportar ese requisito incumplido
+como hallazgo CRITICAL, HIGH ni MEDIUM: como mucho
+un hallazgo LOW que cite el conflicto. Si el
+conflicto declarado no es real (por ejemplo, la
+prueba citada no existe o no lo impide), reportarlo
+con la severidad que corresponda y explicarlo.
+
 ## Principios
 
 - Fundamentar hallazgos en evidencia.

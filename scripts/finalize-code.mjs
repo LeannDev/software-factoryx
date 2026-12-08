@@ -87,6 +87,31 @@ try {
     throw new Error("Campo invalido en informe: tests_executed");
   }
 
+  // Conflictos del plan (opcional): requisitos que no se pueden cumplir
+  // sin contradecir una prueba existente u otra restriccion. No bloquean
+  // CODE; los decide una persona en RISK_ASSESSOR.
+  if (report.plan_conflicts !== undefined) {
+    const textField = (/** @type {unknown} */ value) =>
+      typeof value === "string" && value.trim().length > 0;
+
+    if (
+      !Array.isArray(report.plan_conflicts) ||
+      report.plan_conflicts.length > 10 ||
+      !report.plan_conflicts.every(
+        (/** @type {any} */ item) =>
+          item && typeof item === "object" && !Array.isArray(item) &&
+          textField(item.requirement) &&
+          textField(item.conflict) &&
+          textField(item.evidence)
+      )
+    ) {
+      throw new Error(
+        "Campo invalido en informe: plan_conflicts " +
+        "(hasta 10 objetos con requirement, conflict y evidence)."
+      );
+    }
+  }
+
   // CODE solo ejecuta pruebas con run-tests.mjs, que registra cada
   // ejecucion. Declarar pruebas ejecutadas sin registro es falso.
   const runsFile = path.join(taskDir, TEST_RUNS_FILE);

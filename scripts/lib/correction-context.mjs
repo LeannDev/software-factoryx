@@ -13,6 +13,12 @@
 // - existing_tests: las pruebas que ya existian en el commit base. Deben
 //   seguir pasando y no se modifican para que pasen; related indica las
 //   que mencionan algun archivo de la tarea.
+// - optional_findings: hallazgos del intento actual que no bloquearon
+//   (de cualquier auditoria, incluidos los diferidos de REVIEWER). CODE
+//   puede corregirlos si el cambio es pequeno y no amplia el alcance:
+//   asi no reaparecen en cada vuelta.
+// - plan_conflicts: conflictos del plan que CODE declaro en el intento
+//   actual; los decide una persona.
 //
 // Lo usan remediation.mjs (autocorreccion) y decide.mjs (DEVOLVER).
 
@@ -28,6 +34,17 @@ export const LAST_CORRECTION_FILE = "last-correction.diff";
 const TEXT_LIMIT = 600;
 const MAX_ITEMS = 20;
 const MAX_EXISTING_TESTS = 40;
+const MAX_OPTIONAL_FINDINGS = 15;
+
+/** Informe normalizado de cada auditoria, en orden de ejecucion. */
+const AUDIT_REPORTS = [
+  ["SECURITY", "security.json"],
+  ["UI_UX", "ui-ux.json"],
+  ["QA", "qa.json"],
+  ["REVIEWER", "reviewer.json"]
+];
+
+const SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 
 /** @param {unknown} value */
 function short(value) {
@@ -252,6 +269,73 @@ function existingTests(root, baseCommit, profile, taskFiles) {
 }
 
 /**
+ * Hallazgos del intento actual que no estan entre los obligatorios. Los
+ * informes del directorio de la tarea son todos del intento actual: la
+ * correccion anterior archivo y retiro los de su intento. INFO no se
+ * incluye.
+ *
+ * @param {string} taskDir
+ * @param {number} attempt
+ * @param {{ stage: string, id: string }[]} required
+ */
+function optionalFindings(taskDir, attempt, required) {
+  const isRequired = (/** @type {string} */ stage, /** @type {any} */ finding) =>
+    required.some(item => item.stage === stage && item.id === finding.id);
+
+  const found = [];
+
+  for (const [stage, name] of AUDIT_REPORTS) {
+    const result = readOptional(path.join(taskDir, name));
+
+    if (!result || result.attempt !== attempt) {
+      continue;
+    }
+
+    for (const finding of result.report?.findings ?? []) {
+      if (
+        !finding ||
+        typeof finding !== "object" ||
+        !SEVERITY_ORDER.includes(finding.severity) ||
+        isRequired(stage, finding)
+      ) {
+        continue;
+      }
+
+      found.push({
+        stage,
+        id: String(finding.id ?? ""),
+        severity: finding.severity,
+        file: String(finding.file ?? ""),
+        ...(Number.isInteger(finding.line) ? { line: finding.line } : {}),
+        description: short(finding.description),
+        recommendation: short(finding.recommendation)
+      });
+    }
+  }
+
+  return found
+    .sort((a, b) =>
+      SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
+    .slice(0, MAX_OPTIONAL_FINDINGS);
+}
+
+/**
+ * Conflictos del plan que CODE declaro en el intento actual.
+ *
+ * @param {string} taskDir
+ * @param {number} attempt
+ */
+function currentPlanConflicts(taskDir, attempt) {
+  const code = readOptional(path.join(taskDir, "code.json"));
+
+  if (!code || code.attempt !== attempt) {
+    return [];
+  }
+
+  return (code.report?.plan_conflicts ?? []).slice(0, MAX_ITEMS);
+}
+
+/**
  * Arma el contexto de la proxima correccion. Leer antes de archivar los
  * informes del intento actual; escribir el diff (si lo hay) despues de
  * archivar, en LAST_CORRECTION_FILE.
@@ -262,8 +346,20 @@ function existingTests(root, baseCommit, profile, taskFiles) {
  * @param {any} options.task task.json actual.
  * @param {any} options.profile Perfil efectivo de la tarea.
  * @param {{ files: { file: string }[] }} options.current Snapshot actual.
+ * @param {string | null} options.sourceStage Etapa de los hallazgos
+ *   obligatorios.
+ * @param {{ id: string }[]} options.requiredFindings Hallazgos que CODE
+ *   debe corregir (no se repiten como opcionales).
  */
-export function buildCorrectionContext({ root, taskDir, task, profile, current }) {
+export function buildCorrectionContext({
+  root,
+  taskDir,
+  task,
+  profile,
+  current,
+  sourceStage,
+  requiredFindings
+}) {
   const attempt = task.attempt ?? 0;
   const baseline = storeBaseline(root, current);
   const last = lastCorrection(root, taskDir, attempt, baseline);
@@ -278,7 +374,16 @@ export function buildCorrectionContext({ root, taskDir, task, profile, current }
         task.base_commit,
         profile,
         current.files.map(item => item.file)
-      )
+      ),
+      optional_findings: optionalFindings(
+        taskDir,
+        attempt,
+        requiredFindings.map(item => ({
+          stage: String(sourceStage),
+          id: item.id
+        }))
+      ),
+      plan_conflicts: currentPlanConflicts(taskDir, attempt)
     },
     diff: last?.diff ?? null
   };
@@ -289,3 +394,9 @@ export const EXISTING_TESTS_CONSTRAINT =
   "Las pruebas de existing_tests existian antes de la tarea: deben seguir " +
   "pasando. No modificarlas para que pasen: si fallan, corregir el codigo, " +
   "salvo que el plan cambie el comportamiento que verifican (explicarlo en deviations).";
+
+/** Restriccion del fix-plan sobre los hallazgos opcionales. */
+export const OPTIONAL_FINDINGS_CONSTRAINT =
+  "optional_findings son opcionales: corregir solo los que requieran un " +
+  "cambio pequeno y local, dentro de los archivos autorizados y sin " +
+  "contradecir el plan. Primero los problemas obligatorios.";

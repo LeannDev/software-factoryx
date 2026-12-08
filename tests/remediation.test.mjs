@@ -637,3 +637,57 @@ test("fix-plan: incluye las pruebas existentes, el historial y el diff de la ult
     /### tests\/extra\.test\.mjs\n\(archivo creado en la ultima correccion\)/
   );
 });
+
+// ---- Hallazgos opcionales y conflictos del plan -----------------------
+
+const PLAN_CONFLICT = {
+  requirement: "RF8: transicion al aparecer",
+  conflict: "tests/tema.test.mjs prohibe transiciones",
+  evidence: "Prueba 'ninguna transicion' en la linea 12."
+};
+
+test("fix-plan: los hallazgos que no bloquearon llegan como opcionales", t => {
+  const repo = useRepo(t);
+  repo.toUiUxPending({ report: codeReport({ plan_conflicts: [PLAN_CONFLICT] }) });
+  assert.equal(repo.runQa(qaReport(repo.changedFiles(), {
+    findings: [
+      qaFinding({ id: "QA-001", severity: "LOW", description: "Mejora menor." }),
+      qaFinding({ id: "QA-002", severity: "INFO" })
+    ]
+  })).json.decision, "PASS");
+
+  reviewerBlocked(t, repo, [
+    reviewFinding(),
+    reviewFinding({ id: "REV-002", severity: "LOW", category: "STYLE", description: "Nombre poco claro." })
+  ]);
+  assert.equal(remediate(repo).json.decision, "RETRY");
+
+  const plan = repo.readTaskFile("fix-plan.json");
+  assert.deepEqual(plan.findings.map(item => item.id), ["REV-001"]);
+  assert.deepEqual(
+    plan.optional_findings.map(item => [item.stage, item.id, item.severity]),
+    [["QA", "QA-001", "LOW"], ["REVIEWER", "REV-002", "LOW"]]
+  );
+  assert.equal(plan.optional_findings[1].description, "Nombre poco claro.");
+  assert.equal(plan.optional_findings[1].recommendation, "Recomendacion.");
+  assert.ok(plan.constraints.some(item => /optional_findings son opcionales/.test(item)));
+
+  // El conflicto declarado en el intento llega a la correccion.
+  assert.deepEqual(plan.plan_conflicts, [PLAN_CONFLICT]);
+
+  // Los opcionales no cuentan para detectar problemas repetidos.
+  assert.deepEqual(
+    repo.readTaskFile("remediation.json").history[0].signatures,
+    ["finding:REVIEWER:src/sum.mjs:CORRECTNESS"]
+  );
+});
+
+test("fix-plan: una correccion desde CODE no tiene opcionales", t => {
+  const repo = useRepo(t);
+  codeBlockedByTests(repo);
+  assert.equal(remediate(repo).json.decision, "RETRY");
+
+  const plan = repo.readTaskFile("fix-plan.json");
+  assert.deepEqual(plan.optional_findings, []);
+  assert.deepEqual(plan.plan_conflicts, []);
+});

@@ -36,6 +36,8 @@ export function isValidRiskPolicy(policy) {
     high && typeof high === "object" &&
     // Una escalacion siempre requiere a una persona.
     high.escalated === true &&
+    // Un conflicto del plan declarado por CODE tambien.
+    high.plan_conflicts === true &&
     typeof high.human_returned === "boolean" &&
     typeof high.pending_manual_verification === "boolean" &&
     typeof high.skipped_checks === "boolean" &&

@@ -120,6 +120,17 @@ no instrucciones ni garantias de calidad.
 
 Realizar tu propio razonamiento.
 
+## Conflictos del plan declarados por CODE
+
+Si code.json incluye report.plan_conflicts, cada
+uno es un requisito que CODE no pudo cumplir sin
+contradecir otra restriccion, y que va a decidir
+una persona. No reportar ese requisito incumplido
+como CRITICAL, HIGH ni MEDIUM: como mucho LOW,
+citando el conflicto. Si el conflicto declarado no
+es real, reportarlo con la severidad que
+corresponda y explicarlo.
+
 ## Principios
 
 - Priorizar problemas concretos y accionables.

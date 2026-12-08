@@ -146,6 +146,23 @@ function buildRequest(risk, task) {
     );
   }
 
+  if (risk.plan_conflicts.length > 0) {
+    lines.push(
+      "## Conflictos del plan declarados por CODE",
+      "",
+      "CODE no pudo cumplir estos requisitos sin contradecir otra",
+      "restriccion. Para resolverlos, DEVOLVER con indicaciones (por",
+      "ejemplo, cual de las dos reglas prevalece) o APROBAR sin ellos.",
+      "",
+      ...risk.plan_conflicts.flatMap((/** @type {any} */ item) => [
+        `- Requisito: ${item.requirement}`,
+        `  Conflicto: ${item.conflict}`,
+        `  Evidencia: ${item.evidence}`
+      ]),
+      ""
+    );
+  }
+
   if (risk.findings.length > 0) {
     lines.push("## Hallazgos registrados", "");
     lines.push(
@@ -304,6 +321,15 @@ try {
     add("escalated", `La autocorreccion escalo la tarea desde ${escalation.source_stage}.`);
   }
 
+  const planConflicts = reports.CODE?.report?.plan_conflicts ?? [];
+
+  if (high.plan_conflicts && planConflicts.length > 0) {
+    add(
+      "plan_conflicts",
+      `CODE declaro ${planConflicts.length} conflicto(s) del plan: decidir como resolverlos.`
+    );
+  }
+
   if (high.human_returned && humanReturns > 0) {
     add("human_returned", `Una persona la devolvio a CODE ${humanReturns} vez/veces: confirmar el resultado.`);
   }
@@ -412,6 +438,7 @@ try {
       test_failures: escalation.test_failures
     },
     pending_manual_verification: pendingManual,
+    plan_conflicts: planConflicts,
     findings,
     retries_used: retries,
     human_returns: humanReturns,

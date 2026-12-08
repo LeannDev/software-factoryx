@@ -278,6 +278,8 @@ test("escalacion desde SECURITY: no se puede aprobar; DEVOLVER vuelve a CODE", t
   assert.equal(fixPlan.last_correction, null);
   assert.equal(fixPlan.existing_tests.base_commit, repo.task().base_commit);
   assert.ok(fixPlan.constraints.some(item => /existing_tests/.test(item)));
+  // El hallazgo escalado es obligatorio: no se repite como opcional.
+  assert.deepEqual(fixPlan.optional_findings, []);
 
   for (const name of ["risk.json", "decision.json", "escalation.json", "security.json"]) {
     assert.ok(fs.existsSync(repo.taskFile(`attempts/000/${name}`)), name);
@@ -435,4 +437,57 @@ test("hook: la configuracion del plugin registra el guardia", () => {
 
   assert.match(entry.matcher, /Bash/);
   assert.match(entry.hooks[0].command, /guard-decision\.mjs/);
+});
+
+// ---- Conflictos del plan declarados por CODE --------------------------
+
+const PLAN_CONFLICT = {
+  requirement: "RF8: transicion al aparecer",
+  conflict: "tests/tema.test.mjs prohibe transiciones",
+  evidence: "Prueba 'ninguna transicion' en la linea 12."
+};
+
+test("conflictos del plan: suben el riesgo y aparecen en la solicitud de decision", t => {
+  const repo = useRepo(t);
+  repo.toReviewerPending(t, { report: codeReport({ plan_conflicts: [PLAN_CONFLICT] }) });
+
+  const risk = assess(repo);
+
+  assert.equal(risk.json.level, "HIGH", risk.stdout + risk.stderr);
+  assert.equal(risk.json.approvable, true);
+  assert.ok(risk.json.factors.some(item => item.id === "plan_conflicts"));
+  assert.deepEqual(repo.readTaskFile("risk.json").plan_conflicts, [PLAN_CONFLICT]);
+
+  const request = fs.readFileSync(repo.taskFile("decision-request.md"), "utf8");
+  assert.match(request, /## Conflictos del plan declarados por CODE/);
+  assert.match(request, /- Requisito: RF8: transicion al aparecer/);
+  assert.match(request, /  Conflicto: tests\/tema\.test\.mjs prohibe transiciones/);
+});
+
+test("conflictos del plan: sin conflictos no hay factor ni seccion", t => {
+  const repo = useRepo(t);
+  repo.toReviewerPending(t);
+
+  const risk = assess(repo);
+
+  assert.ok(!risk.json.factors.some(item => item.id === "plan_conflicts"));
+  assert.deepEqual(repo.readTaskFile("risk.json").plan_conflicts, []);
+});
+
+test("conflictos del plan: la politica no permite ignorarlos", t => {
+  const pluginRoot = usePluginCopy(t, {
+    policies: {
+      "risk.json": policy => ({
+        ...policy,
+        high_risk: { ...policy.high_risk, plan_conflicts: false }
+      })
+    }
+  });
+  const repo = useRepo(t, { pluginRoot });
+  repo.toReviewerPending(t);
+
+  const risk = assess(repo);
+
+  assert.equal(risk.status, 1);
+  assert.match(risk.json.error, /Politica/i);
 });

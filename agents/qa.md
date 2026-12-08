@@ -80,6 +80,21 @@ devolver INCOMPLETE.
 - Resultados inconsistentes.
 - Pruebas que no verifican el comportamiento real.
 
+## Conflictos del plan declarados por CODE
+
+Si code.json incluye report.plan_conflicts, cada
+uno es un requisito que CODE no pudo cumplir sin
+contradecir otra restriccion, y que va a decidir
+una persona. No reportar ese requisito incumplido
+como hallazgo CRITICAL, HIGH ni MEDIUM: como mucho
+un hallazgo LOW que cite el conflicto. Los
+criterios de aceptacion se evaluan igual que
+siempre: un criterio incumplido sigue siendo
+NOT_MET aunque la causa sea el conflicto. Si
+el conflicto declarado no es real (por ejemplo, la
+prueba citada no existe o no lo impide), reportarlo
+con la severidad que corresponda y explicarlo.
+
 ## Principios
 
 - Una prueba exitosa no garantiza que la

@@ -17,6 +17,7 @@ import { createSnapshot, git, sha256 } from "./lib/integrity.mjs";
 import {
   EXISTING_TESTS_CONSTRAINT,
   LAST_CORRECTION_FILE,
+  OPTIONAL_FINDINGS_CONSTRAINT,
   buildCorrectionContext
 } from "./lib/correction-context.mjs";
 import { loadTaskProfile } from "./lib/profile.mjs";
@@ -180,7 +181,9 @@ try {
       taskDir,
       task,
       profile: loadTaskProfile(root, task),
-      current
+      current,
+      sourceStage: risk.source_stage,
+      requiredFindings: risk.escalation?.findings ?? []
     });
 
     writeJson(decisionFile, record);
@@ -245,6 +248,7 @@ try {
         "No ampliar el alcance mas alla de las indicaciones.",
         "No eliminar, omitir ni debilitar pruebas para que pasen.",
         EXISTING_TESTS_CONSTRAINT,
+        OPTIONAL_FINDINGS_CONSTRAINT,
         "No modificar configuraciones.",
         "No agregar dependencias."
       ]
