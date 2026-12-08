@@ -506,12 +506,13 @@ export class FactoryRepo {
 }
 
 // Crea un ejecutable "codex" falso que escribe el informe
-// indicado en --output-last-message. Devuelve el directorio
-// a anteponer en PATH.
+// indicado en --output-last-message y guarda el prompt recibido por
+// stdin en promptFile. Devuelve el directorio a anteponer en PATH.
 export function createFakeCodex({ report, exitCode = 0 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-codex-"));
   const reportFile = path.join(dir, "report.json");
   const argsFile = path.join(dir, "args.json");
+  const promptFile = path.join(dir, "prompt.md");
 
   if (report !== undefined) {
     fs.writeFileSync(reportFile, JSON.stringify(report));
@@ -522,6 +523,7 @@ export function createFakeCodex({ report, exitCode = 0 }) {
     'const fs = require("node:fs");',
     "const args = process.argv.slice(2);",
     `fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(args));`,
+    `fs.writeFileSync(${JSON.stringify(promptFile)}, fs.readFileSync(0));`,
     'const output = args[args.indexOf("--output-last-message") + 1];',
     `if (fs.existsSync(${JSON.stringify(reportFile)})) {`,
     `  fs.copyFileSync(${JSON.stringify(reportFile)}, output);`,
@@ -536,6 +538,7 @@ export function createFakeCodex({ report, exitCode = 0 }) {
   return {
     dir,
     argsFile,
+    promptFile,
     env: { PATH: `${dir}${path.delimiter}${process.env.PATH}` },
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
   };

@@ -581,7 +581,12 @@ que etapa origino la correccion:
 
 No entregar a Codex los hallazgos anteriores
 ni la respuesta de CODE: cada revision es
-independiente.
+independiente. reviewer.mjs le entrega por su
+cuenta lo que cambio desde su revision anterior
+(reviewer-delta.diff): en una revision repetida,
+un hallazgo MEDIUM fuera de lo cambiado no
+bloquea y llega a RISK_ASSESSOR como diferido.
+No calcular ni pasar ese diff manualmente.
 
 Auditar toda la implementacion en cada etapa.
 No limitar las auditorias a los problemas

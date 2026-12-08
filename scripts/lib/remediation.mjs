@@ -16,7 +16,9 @@ export const STAGE_FILES = {
     "reviewer-snapshot.json",
     "reviewer-execution.json",
     "reviewer-report.json",
-    "reviewer.json"
+    "reviewer.json",
+    "reviewer-delta.json",
+    "reviewer-delta.diff"
   ]
 };
 

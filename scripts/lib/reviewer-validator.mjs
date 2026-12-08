@@ -1,6 +1,7 @@
 // @ts-check
 import { assert } from "./common.mjs";
 import { normalizeReviewedFiles } from "./integrity.mjs";
+import { findingInDelta } from "./review-delta.mjs";
 
 function nonEmptyString(value) {
   return (
@@ -16,12 +17,17 @@ function nonEmptyString(value) {
  * @param {import("./integrity.mjs").Snapshot} snapshot
  * @param {any} policy Contenido de policies/reviewer.json.
  * @param {string} root Raiz del proyecto objetivo.
+ * @param {any} [delta] Delta desde la revision anterior (review-delta.mjs).
+ *   En modo "delta", las severidades de policy.rereview.delta_only_severities
+ *   bloquean solo si el hallazgo cae en lo cambiado; las demas quedan en
+ *   deferred_findings y no bloquean.
  */
 export function evaluateReview(
   report,
   snapshot,
   policy,
-  root
+  root,
+  delta = null
 ) {
   assert(
     report &&
@@ -124,12 +130,28 @@ export function evaluateReview(
       !reviewed.files.includes(file)
     );
 
-  const blockingFindings = report.findings
-    .filter(finding =>
-      policy.blocking_severities.includes(
-        finding.severity
-      )
-    );
+  const rereview = delta?.mode === "delta";
+  const deltaOnly = rereview
+    ? policy.rereview.delta_only_severities
+    : [];
+
+  const blockingFindings = [];
+  const deferredFindings = [];
+
+  for (const finding of report.findings) {
+    if (!policy.blocking_severities.includes(finding.severity)) {
+      continue;
+    }
+
+    if (
+      deltaOnly.includes(finding.severity) &&
+      !findingInDelta(delta, finding, policy.rereview.delta_line_margin, root)
+    ) {
+      deferredFindings.push(finding);
+    } else {
+      blockingFindings.push(finding);
+    }
+  }
 
   let decision = "PASS";
   let outcome = "pending";
@@ -154,6 +176,8 @@ export function evaluateReview(
     missing_files: missingFiles,
     files_reviewed_normalized: reviewed.files,
     rejected_reviewed_files: reviewed.rejected,
-    blocking_findings: blockingFindings
+    review_mode: rereview ? "delta" : "full",
+    blocking_findings: blockingFindings,
+    deferred_findings: deferredFindings
   };
 }

@@ -88,8 +88,12 @@ function planObjective(taskDir, task) {
 }
 
 function findingLine(stage, finding) {
+  const deferred = finding.deferred
+    ? " (diferido: fuera de lo cambiado desde la revision anterior, no bloqueo)"
+    : "";
+
   return `- [${stage}] ${finding.severity} ${finding.id ?? ""} ` +
-    `(${finding.file ?? "sin archivo"}): ${finding.description ?? ""}`;
+    `(${finding.file ?? "sin archivo"})${deferred}: ${finding.description ?? ""}`;
 }
 
 function buildRequest(risk, task) {
@@ -315,9 +319,23 @@ try {
 
   const findings = [];
 
+  // REVIEWER: hallazgos MEDIUM que una revision repetida no bloqueo por
+  // estar fuera de lo cambiado (review-delta.mjs).
+  const deferredIds = new Set(
+    (reports.REVIEWER?.deferred_findings ?? []).map(
+      (/** @type {any} */ item) => item.id
+    )
+  );
+
   for (const stage of ["SECURITY", "UI_UX", "QA", "REVIEWER"]) {
     for (const finding of reports[stage]?.report?.findings ?? []) {
-      findings.push({ stage, ...finding });
+      findings.push({
+        stage,
+        ...finding,
+        ...(stage === "REVIEWER" && deferredIds.has(finding.id)
+          ? { deferred: true }
+          : {})
+      });
     }
   }
 
