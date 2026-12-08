@@ -28,6 +28,8 @@ Recibiras:
 - Ruta de plan.md.
 - Ruta de build.json.
 - Ruta de profile-summary.md (perfil del stack).
+- Ruta de policies/ui-ux.json (reglas de diseno
+  movil).
 - Rama de trabajo asignada.
 
 Debes leer los cuatro archivos antes de implementar.
@@ -126,6 +128,31 @@ profile-summary.md), sin dependencias nuevas:
 - En Django, todo cambio de modelos necesita su
   migracion en migrations/: la factory ejecuta
   makemigrations --check.
+
+## Diseno movil
+
+Si la tarea crea o modifica estilos, plantillas o
+componentes de interfaz, leer mobile_design en
+policies/ui-ux.json y aplicar sus reglas al codigo
+nuevo o modificado:
+
+- Mobile first: escribir los estilos base para el
+  ancho minimo (360 px) y agregar los anchos mayores
+  con @media (min-width: ...), en em o rem.
+- Poner cada breakpoint donde el contenido empieza
+  a verse apretado o desarmado, no en anchos de
+  dispositivos.
+- Usar medidas relativas cuando sea posible: rem o
+  em para tipografia y espaciado; %, fr, vw, dvh,
+  svh, min(), max() y clamp() para el layout. px
+  solo para bordes, sombras, radios y detalles.
+- Nunca un alto en vh sin su reemplazo en dvh o svh,
+  ni un font-size solo en vw: UI/UX los bloquea.
+- Si el proyecto usa un framework de estilos,
+  respetar sus breakpoints y utilidades.
+
+No refactorizar estilos existentes que la tarea no
+necesita tocar.
 
 Si profile-summary.md indica "Navegador
 (habilitado)", escribir tambien las pruebas

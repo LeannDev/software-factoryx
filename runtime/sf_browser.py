@@ -35,7 +35,7 @@ STATE_SCRIPT = """queries => ({
 
 
 def _viewports():
-    raw = os.environ.get("SF_BROWSER_VIEWPORTS", "320,768,1280")
+    raw = os.environ.get("SF_BROWSER_VIEWPORTS", "360,390,768,1024,1366")
     return [int(value) for value in raw.split(",") if value]
 
 

@@ -105,9 +105,9 @@ test("navegador: la suite pasa, deja los artefactos en .factory y no ensucia el 
   assert.equal(browser.passed, true);
   assert.deepEqual(browser.files, ["tests/e2e/home.spec.mjs"]);
   assert.equal(browser.counts.pass, 1);
-  assert.equal(browser.records, 3);
-  assert.deepEqual(browser.viewports, [320, 768, 1280]);
-  assert.equal(browser.screenshots.length, 3);
+  assert.equal(browser.records, 5);
+  assert.deepEqual(browser.viewports, [360, 390, 768, 1024, 1366]);
+  assert.equal(browser.screenshots.length, 5);
   assert.ok(browser.artifacts_dir.startsWith(repo.taskFile("browser")));
   assert.ok(browser.screenshots.every(file => file.startsWith(browser.artifacts_dir)));
 
@@ -120,7 +120,7 @@ test("navegador: la suite pasa, deja los artefactos en .factory y no ensucia el 
   assert.equal(run.env.SF_BROWSER_FIXTURE, path.join(PLUGIN_ROOT, "runtime", "playwright-fixture.mjs"));
   assert.ok(fs.existsSync(run.env.SF_BROWSER_FIXTURE));
   assert.equal(run.env.PLAYWRIGHT_BROWSERS_PATH, browsers);
-  assert.equal(run.env.SF_BROWSER_VIEWPORTS, "320,768,1280");
+  assert.equal(run.env.SF_BROWSER_VIEWPORTS, "360,390,768,1024,1366");
   assert.ok(!run.env.HOME.startsWith(repo.root));
 
   // Solo los archivos de CODE: nada de test-results ni playwright-report.
@@ -154,7 +154,7 @@ test("navegador: las pruebas unitarias fallidas evitan ejecutar el navegador", t
 
 test("navegador: una violacion serious bloquea y una moderate llega a UI/UX", t => {
   const { repo, set } = useBrowserRepo(t, {
-    violations: [{ id: "color-contrast", impact: "serious", viewports: [320] }]
+    violations: [{ id: "color-contrast", impact: "serious", viewports: [360] }]
   });
 
   const blocked = toCode(repo);
@@ -170,9 +170,9 @@ test("navegador: una violacion serious bloquea y una moderate llega a UI/UX", t 
 
   const snapshot = other.repo.readTaskFile("ui-ux-snapshot.json");
   assert.equal(snapshot.browser.executed, true);
-  assert.equal(snapshot.browser.nonblocking_violations.length, 3);
+  assert.equal(snapshot.browser.nonblocking_violations.length, 5);
   assert.equal(snapshot.browser.nonblocking_violations[0].rule, "region");
-  assert.equal(snapshot.browser.screenshots.length, 3);
+  assert.equal(snapshot.browser.screenshots.length, 5);
   set({});
 });
 
@@ -187,11 +187,11 @@ test("navegador: UI/UX recibe como maximo las capturas de la politica", t => {
 });
 
 test("navegador: el desborde bloquea solo en los viewports de la politica", t => {
-  const { repo } = useBrowserRepo(t, { overflow: [320] });
+  const { repo } = useBrowserRepo(t, { overflow: [360] });
   const code = toCode(repo);
 
   assert.deepEqual(kinds(code), ["responsive_overflow"]);
-  assert.match(code.tests.issues[0].detail, /^muestra el titulo @320px/);
+  assert.match(code.tests.issues[0].detail, /^muestra el titulo @360px/);
 
   const other = useBrowserRepo(t, { overflow: [768] });
   assert.equal(toCode(other.repo).outcome, "pending");
@@ -201,10 +201,8 @@ test("navegador: una prueba que no uso el fixture queda sin auditoria", t => {
   const { repo } = useBrowserRepo(t, { skip_records: true });
   const code = toCode(repo);
 
-  assert.deepEqual(kinds(code), [
-    "unaudited_e2e_test", "unaudited_e2e_test", "unaudited_e2e_test"
-  ]);
-  assert.match(code.tests.issues[0].detail, /320px: 1 pruebas exitosas y 0 auditadas/);
+  assert.deepEqual(kinds(code), Array(5).fill("unaudited_e2e_test"));
+  assert.match(code.tests.issues[0].detail, /360px: 1 pruebas exitosas y 0 auditadas/);
 });
 
 test("navegador: una prueba que menciona SF_BROWSER_ARTIFACTS se rechaza sin ejecutar", t => {
@@ -331,7 +329,7 @@ test("navegador python: pytest con el plugin de la factory y sin duplicar las e2
 
   assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues));
   assert.deepEqual(code.tests.unit_tests.files, ["tests/test_sum.py"]);
-  assert.equal(code.tests.browser.records, 3);
+  assert.equal(code.tests.browser.records, 5);
 
   const run = python.calls().find(call => call.args.includes("sf_browser"));
   assert.ok(run.args.includes("--browser"));

@@ -20,7 +20,7 @@ import { createRequire } from "node:module";
 
 const root = process.env.SF_BROWSER_PROJECT_ROOT ?? process.cwd();
 const artifacts = process.env.SF_BROWSER_ARTIFACTS;
-const viewports = (process.env.SF_BROWSER_VIEWPORTS ?? "320,768,1280")
+const viewports = (process.env.SF_BROWSER_VIEWPORTS ?? "360,390,768,1024,1366")
   .split(",")
   .map(Number);
 

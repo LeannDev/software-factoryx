@@ -49,7 +49,7 @@ riesgo. Una persona interviene **solo** cuando el riesgo es alto.
   (`pytest-django`, chequeo de migraciones).
 - **Suite de navegador opcional**: pruebas end-to-end con Playwright,
   medidas por la factory con axe-core, control de desborde y capturas en
-  320, 768 y 1280 px.
+  360, 390, 768, 1024 y 1366 px, más reglas de diseño mobile first.
 - **Nunca instala dependencias, nunca hace push**: verifica el entorno y
   deja la publicación en manos de la persona.
 

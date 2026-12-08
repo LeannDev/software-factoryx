@@ -22,7 +22,8 @@ import {
 } from "./lib/common.mjs";
 import {
   interfaceFiles as detectInterfaceFiles,
-  isValidUiUxPolicy
+  isValidUiUxPolicy,
+  mobileRuleSeverities
 } from "./lib/interface.mjs";
 import { parseSections, readUiUxFlag } from "./lib/plan.mjs";
 
@@ -337,6 +338,10 @@ try {
 
     const ids = new Set();
 
+    const mobileRules = mobileRuleSeverities(policy);
+
+    const adjustedFindings = [];
+
     const counts = Object.fromEntries(
       severities.map(level => [level, 0])
     );
@@ -381,6 +386,24 @@ try {
         finding.line > 0,
         "Numero de linea invalido."
       );
+
+      // Un hallazgo que cita una regla de diseno movil toma la severidad
+      // de la politica, no la que eligio el agente.
+      if (finding.rule !== undefined) {
+        assert(
+          typeof finding.rule === "string" &&
+          mobileRules.has(finding.rule),
+          `Regla de diseno movil desconocida: ${finding.rule}`
+        );
+
+        const ruleSeverity = mobileRules.get(finding.rule);
+
+        if (finding.severity !== ruleSeverity) {
+          finding.reported_severity = finding.severity;
+          finding.severity = ruleSeverity;
+          adjustedFindings.push(finding.id);
+        }
+      }
 
       counts[finding.severity]++;
     }
@@ -447,6 +470,7 @@ try {
       files_reviewed_normalized: reviewed.files,
       rejected_reviewed_files: reviewed.rejected,
       blocking_findings: blockingFindings,
+      severity_adjusted_findings: adjustedFindings,
       integrity: {
         passed: integrityPassed,
         before: before.snapshot.fingerprint,

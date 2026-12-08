@@ -92,7 +92,7 @@ test("Playwright real: una imagen sin texto alternativo bloquea por axe", { skip
   assert.ok(code.tests.issues.some(item => item.kind === "a11y_violation"));
 });
 
-test("Playwright real: un desborde horizontal en 320 px bloquea", { skip, timeout: 240000 }, t => {
+test("Playwright real: un desborde horizontal en 360 px bloquea", { skip, timeout: 240000 }, t => {
   const { code } = realRepo(
     t,
     PAGE.replace("<p>Resultado: 5</p>", '<p>Resultado: 5</p><div style="width:600px">ancho</div>')

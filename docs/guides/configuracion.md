@@ -70,8 +70,9 @@ virtuales, `node_modules/` ni archivos de dependencias o lockfiles.
 ## Suite de navegador (opcional)
 
 Con `"browser": { "enabled": true }`, CODE escribe pruebas end-to-end y la
-factory mide cada una con axe-core, desborde horizontal y capturas en 320,
-768 y 1280 px.
+factory mide cada una con axe-core, desborde horizontal y capturas en 360,
+390, 768, 1024 y 1366 px (`viewports` en `policies/ui-ux.json`; alto fijo de
+900 px).
 
 ### Node
 
@@ -114,9 +115,29 @@ plugin de la factory se carga solo. En Django, usar `live_server`.
 
 - Una prueba end-to-end fallida.
 - Violaciones de axe `critical` o `serious`.
-- Desborde horizontal en 320 px.
+- Desborde horizontal en 360 o 390 px (`overflow_viewports`).
 - Una prueba sin registros del fixture.
 - Un cambio de interfaz sin pruebas end-to-end.
+
+## Reglas de diseño móvil
+
+`policies/ui-ux.json` define en `mobile_design` las reglas que ARCHITECT
+planifica, CODE aplica y UI/UX audita en el código nuevo o modificado
+(no exigen refactorizar estilos existentes, y se respetan los breakpoints
+de un framework de estilos si el proyecto usa uno):
+
+| Regla | Severidad | Contenido |
+|---|---|---|
+| MOB-001 | LOW | Mobile first: estilos base para 360 px y `@media (min-width)` hacia arriba. |
+| MOB-002 | LOW | Breakpoints donde el contenido se aprieta, no por dispositivo; en `em`/`rem`. |
+| MOB-003 | LOW | Medidas relativas cuando sea posible (`rem`, `%`, `fr`, `vw`, `dvh`, `clamp()`); `px` para bordes y detalles. |
+| MOB-004 | HIGH | Ningún alto en `vh` sin su reemplazo en `dvh`/`svh`. |
+| MOB-005 | HIGH | Ningún `font-size` solo en `vw` (debe crecer con el zoom, WCAG 1.4.4). |
+
+Un hallazgo de UI/UX que cita una regla (`"rule": "MOB-004"`) toma la
+severidad de la política aunque el agente informe otra: las HIGH bloquean
+y vuelven a CODE por autocorrección; las LOW quedan informadas sin subir
+el riesgo.
 
 Si los navegadores no están en la ubicación por defecto
 (`~/.cache/ms-playwright` en Linux), indicar la ruta con

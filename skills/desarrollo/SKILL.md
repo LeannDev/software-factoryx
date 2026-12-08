@@ -92,6 +92,8 @@ Proporcionarle:
 - Identificador de tarea.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de policies/ui-ux.json (reglas de diseno movil
+  en mobile_design).
 - Directorio raiz del proyecto.
 - Objetivo de la tarea.
 - Solicitud de devolver el plan tecnico completo
@@ -233,6 +235,8 @@ Proporcionarle:
 - Ruta absoluta de build.json.
 - Rama asignada.
 - Politica de modificacion de archivos.
+- Ruta absoluta de policies/ui-ux.json (reglas de diseno movil
+  en mobile_design).
 
 Informar que solo puede modificar archivos
 dentro de las rutas permitidas del perfil
@@ -506,6 +510,8 @@ Proporcionar:
 - Si la etapa de origen es RISK_ASSESSOR, las
   indicaciones humanas (human_instructions).
 - Politica de CODE.
+- Ruta absoluta de policies/ui-ux.json (reglas de diseno movil
+  en mobile_design).
 - Numero de intento.
 
 Indicar expresamente que debe trabajar

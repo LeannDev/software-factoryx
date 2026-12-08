@@ -85,6 +85,31 @@ Evaluar cuando corresponda:
 Utilizar WCAG como referencia conceptual
 cuando resulte aplicable.
 
+## Reglas de diseno movil
+
+La politica UI/UX trae en mobile_design las reglas
+de diseno movil (MOB-001, MOB-002, ...), con su
+alcance (scope) y su severidad. Auditarlas en las
+hojas de estilo, plantillas y componentes del
+snapshot:
+
+- Aplicarlas solo al codigo nuevo o modificado por
+  la tarea, segun el scope. No reportar estilos
+  preexistentes que la tarea no toco.
+- Cada incumplimiento es un hallazgo con category
+  RESPONSIVE y el campo "rule" con el id de la
+  regla (por ejemplo "rule": "MOB-004").
+- Usar la severidad que indica la regla. El
+  controlador la impone de todos modos: si difiere,
+  la reemplaza.
+- Citar en evidence la declaracion concreta
+  (selector, propiedad y valor) y su linea.
+- No marcar como incumplimiento un px en bordes,
+  sombras o radios, ni un vh seguido de su
+  reemplazo en dvh o svh.
+- Un hallazgo sin relacion con estas reglas no
+  lleva el campo "rule".
+
 ## Evidencia de la suite de navegador
 
 Si ui-ux-snapshot.json tiene browser.executed true,
@@ -197,6 +222,11 @@ Cada elemento de findings debe tener:
   "impact": "Impacto sobre el usuario",
   "recommendation": "Correccion recomendada"
 }
+
+Campo opcional "rule": solo en hallazgos que
+incumplen una regla de diseno movil de la politica,
+con su id (por ejemplo "MOB-004"). Un id que no
+exista en la politica invalida el informe.
 
 Estados permitidos:
 

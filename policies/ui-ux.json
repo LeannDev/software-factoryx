@@ -42,13 +42,46 @@
     "serious"
   ],
   "viewports": [
-    320,
+    360,
+    390,
     768,
-    1280
+    1024,
+    1366
   ],
   "overflow_viewports": [
-    320
+    360,
+    390
   ],
-  "max_screenshots": 3,
-  "require_e2e_for_interface_changes": true
+  "max_screenshots": 5,
+  "require_e2e_for_interface_changes": true,
+  "mobile_design": {
+    "scope": "Se aplica solo al codigo nuevo o modificado por la tarea. No exige refactorizar estilos existentes. Si el proyecto usa un framework de estilos (por ejemplo Tailwind o Bootstrap), respetar sus breakpoints y utilidades.",
+    "rules": [
+      {
+        "id": "MOB-001",
+        "severity": "LOW",
+        "rule": "Mobile first: los estilos base apuntan al ancho minimo (360 px) y los anchos mayores se agregan con @media (min-width: ...). No adaptar con max-width a partir de un diseno de escritorio."
+      },
+      {
+        "id": "MOB-002",
+        "severity": "LOW",
+        "rule": "Breakpoints segun el contenido: cada @media va en el ancho exacto donde el contenido empieza a verse apretado o desarmado, no en anchos de dispositivos concretos. Expresar los breakpoints en em o rem para que respeten el zoom."
+      },
+      {
+        "id": "MOB-003",
+        "severity": "LOW",
+        "rule": "Medidas relativas cuando sea posible: rem o em para tipografia y espaciado; %, fr, vw, dvh, svh, min(), max() y clamp() para dimensiones de layout. px solo para bordes, sombras, radios y detalles finos."
+      },
+      {
+        "id": "MOB-004",
+        "severity": "HIGH",
+        "rule": "Alto de pantalla: no usar alturas en vh (por ejemplo 100vh) sin una declaracion en dvh o svh que la reemplace; en moviles la barra del navegador recorta el contenido. vh solo como respaldo previo a dvh/svh."
+      },
+      {
+        "id": "MOB-005",
+        "severity": "HIGH",
+        "rule": "Tipografia escalable: no definir font-size solo en vw; usar rem o clamp() con limites en rem (por ejemplo clamp(1rem, 2.5vw, 1.5rem)) para que el texto crezca con el zoom (WCAG 1.4.4)."
+      }
+    ]
+  }
 }

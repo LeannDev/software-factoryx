@@ -27,6 +27,9 @@ Recibiras:
 - Ruta de profile-summary.md: perfil del stack
   detectado (rutas que CODE puede modificar, como
   se escriben y ejecutan las pruebas).
+- Ruta de policies/ui-ux.json: reglas de diseno
+  movil (mobile_design) que CODE debe aplicar y
+  UI/UX audita.
 - Contexto del proyecto.
 
 Debes leer task.json y profile-summary.md antes
@@ -120,6 +123,17 @@ QA y REVIEWER son etapas obligatorias del flujo.
 SECURITY puede requerir trabajo especializado durante
 la implementacion, sin eliminar las validaciones
 obligatorias de seguridad posteriores.
+
+### Diseno movil
+
+Si la tarea crea o modifica una interfaz web,
+indicar en el plan el enfoque mobile first de
+mobile_design: estilos base para el ancho minimo
+(360 px), en que partes del contenido se esperan
+breakpoints (por contenido, no por dispositivo) y
+las medidas relativas a usar. Si el proyecto usa un
+framework de estilos, planificar con sus
+breakpoints.
 
 ### Clasificacion de UI/UX
 
