@@ -21,6 +21,7 @@
   "browser": {
     "allowed": true,
     "timeout_ms": 300000,
+    "workers": 3,
     "max_output_bytes": 4194304
   }
 }

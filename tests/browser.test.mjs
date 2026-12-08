@@ -22,6 +22,8 @@ import {
   usePluginCopy,
   useRepo
 } from "./helpers/factory.mjs";
+import { isValidQaPolicy } from "../scripts/lib/qa-runner.mjs";
+import { isValidUiUxPolicy } from "../scripts/lib/interface.mjs";
 
 // Lleva la tarea por CODE sin exigir que pase; devuelve code.json.
 function toCode(repo, files = BROWSER_FILES, report = browserCodeReport()) {
@@ -123,6 +125,17 @@ test("navegador: la suite pasa, deja los artefactos en .factory y no ensucia el 
   assert.equal(run.env.SF_BROWSER_VIEWPORTS, "360,390,768,1024,1366");
   assert.ok(!run.env.HOME.startsWith(repo.root));
 
+  // En paralelo, con corte ordenado antes del forzado y axe solo en los
+  // viewports de auditoria.
+  assert.ok(run.args.includes("--workers=3"));
+  assert.ok(run.args.includes("--fully-parallel"));
+  assert.ok(run.args.includes("--global-timeout=270000"));
+  assert.equal(run.env.SF_BROWSER_AXE_VIEWPORTS, "360,1366");
+  assert.match(run.env.SF_BROWSER_DEADLINE, /^\d+$/);
+  assert.equal(browser.workers, 3);
+  assert.equal(browser.global_timeout_ms, 270000);
+  assert.deepEqual(browser.axe_viewports, [360, 1366]);
+
   // Solo los archivos de CODE: nada de test-results ni playwright-report.
   assert.deepEqual(repo.changedFiles().sort(), Object.keys(BROWSER_FILES).sort());
 });
@@ -195,7 +208,9 @@ test("navegador: una violacion serious bloquea y una moderate llega a UI/UX", t 
 
   const snapshot = other.repo.readTaskFile("ui-ux-snapshot.json");
   assert.equal(snapshot.browser.executed, true);
-  assert.equal(snapshot.browser.nonblocking_violations.length, 5);
+  // axe corre solo en los viewports de auditoria (360 y 1366).
+  assert.equal(snapshot.browser.nonblocking_violations.length, 2);
+  assert.deepEqual(snapshot.browser.axe_viewports, [360, 1366]);
   assert.equal(snapshot.browser.nonblocking_violations[0].rule, "region");
   assert.equal(snapshot.browser.screenshots.length, 5);
   set({});
@@ -220,6 +235,91 @@ test("navegador: el desborde bloquea solo en los viewports de la politica", t =>
 
   const other = useBrowserRepo(t, { overflow: [768] });
   assert.equal(toCode(other.repo).outcome, "pending");
+});
+
+test("navegador: el corte ordenado informa que pruebas pasaron, fallaron y no se ejecutaron", t => {
+  const { repo } = useBrowserRepo(t, {
+    cases: [
+      { name: "muestra el titulo" },
+      { name: "filtra las preguntas", kind: "failure", classname: "tests/e2e/home.spec.mjs" },
+      { name: "limpia con Escape", kind: "skipped" },
+      { name: "anuncia los resultados", kind: "skipped" }
+    ],
+    stdout: "Timed out waiting 270s for the test suite to run\n",
+    exit: 1
+  });
+
+  const code = toCode(repo);
+
+  assert.equal(repo.state(), "CODE:blocked");
+  assert.deepEqual(kinds(code), ["e2e_failed", "timeout"]);
+  const { tests, pass, fail, skipped } = code.tests.browser.counts;
+  assert.deepEqual({ tests, pass, fail, skipped }, { tests: 4, pass: 1, fail: 1, skipped: 2 });
+  assert.deepEqual(code.tests.browser.not_run, [
+    "tests/e2e/home.spec.mjs::limpia con Escape",
+    "tests/e2e/home.spec.mjs::anuncia los resultados"
+  ]);
+
+  const detail = code.tests.issues[1].detail;
+  assert.match(detail, /270 s, 3 workers\): 1 pasaron, 1 fallaron y 2 no llegaron/);
+  assert.match(detail, /Pasaron:\n  - tests\/e2e\/home.spec.mjs::muestra el titulo/);
+  assert.match(detail, /Sin ejecutar o interrumpidas:\n  - tests\/e2e\/home.spec.mjs::limpia con Escape/);
+  // Una omision por el corte no es un test_skipped de CODE.
+  assert.ok(!kinds(code).includes("test_skipped"));
+
+  // El tiempo agotado no es corregible por CODE: decide una persona.
+  assert.equal(repo.run("remediation.mjs", [repo.taskId]).json.decision, "ESCALATE");
+});
+
+test("navegador: sin el mensaje de corte, una prueba omitida sigue siendo test_skipped", t => {
+  const { repo } = useBrowserRepo(t, {
+    cases: [{ name: "muestra el titulo" }, { name: "otra", kind: "skipped" }]
+  });
+
+  const code = toCode(repo);
+
+  assert.deepEqual(kinds(code), ["test_skipped"]);
+  assert.equal(code.tests.browser.not_run, undefined);
+});
+
+test("navegador: axe corre solo en los viewports de auditoria y un registro sin axe en ellos es invalido", t => {
+  const { repo } = useBrowserRepo(t, {
+    violations: [{ id: "image-alt", impact: "serious" }]
+  });
+  const code = toCode(repo);
+
+  // La violacion se mide solo en 360 y 1366; el desborde, en los 5.
+  assert.deepEqual(kinds(code), ["a11y_violation"]);
+  assert.deepEqual(code.tests.browser.blocking_violations[0].viewports, [360, 1366]);
+  assert.equal(code.tests.browser.records, 5);
+
+  const other = useBrowserRepo(t, { no_axe: true });
+  const blocked = toCode(other.repo);
+
+  assert.deepEqual(kinds(blocked), [
+    "unparseable_output",
+    "unparseable_output",
+    "unaudited_e2e_test",
+    "unaudited_e2e_test"
+  ]);
+  assert.match(blocked.tests.issues[0].detail, /Registro invalido: 0-1366\.json/);
+});
+
+test("navegador: las politicas validan workers y axe_viewports", () => {
+  const qa = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, "policies", "qa.json"), "utf8"));
+  const ui = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, "policies", "ui-ux.json"), "utf8"));
+  const withQa = browser => ({ ...qa, browser: { ...qa.browser, ...browser } });
+
+  assert.equal(isValidQaPolicy(qa), true);
+  assert.equal(isValidQaPolicy(withQa({ workers: 0 })), false);
+  assert.equal(isValidQaPolicy(withQa({ workers: 9 })), false);
+  assert.equal(isValidQaPolicy(withQa({ workers: undefined })), false);
+
+  assert.equal(isValidUiUxPolicy(ui), true);
+  assert.equal(isValidUiUxPolicy({ ...ui, axe_viewports: [] }), false);
+  assert.equal(isValidUiUxPolicy({ ...ui, axe_viewports: [1366] }), false, "sin el minimo");
+  assert.equal(isValidUiUxPolicy({ ...ui, axe_viewports: [360, 1440] }), false, "fuera de viewports");
+  assert.equal(isValidUiUxPolicy({ ...ui, axe_viewports: undefined }), false);
 });
 
 test("navegador: una prueba que no uso el fixture queda sin auditoria", t => {

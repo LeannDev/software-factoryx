@@ -43,6 +43,13 @@ export function isValidUiUxPolicy(policy) {
       (/** @type {string} */ item) => AXE_IMPACTS.includes(item)
     ) &&
     isPositiveInts(policy.viewports) &&
+    // axe-core es lo mas lento de la auditoria: corre solo en estos
+    // viewports (siempre incluye el minimo); el desborde, en todos.
+    isPositiveInts(policy.axe_viewports) &&
+    policy.axe_viewports.every(
+      (/** @type {number} */ item) => policy.viewports.includes(item)
+    ) &&
+    policy.axe_viewports.includes(Math.min(...policy.viewports)) &&
     isPositiveInts(policy.overflow_viewports) &&
     policy.overflow_viewports.every(
       (/** @type {number} */ item) => policy.viewports.includes(item)

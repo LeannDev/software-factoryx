@@ -2,17 +2,23 @@
 
 Se carga con ``-p sf_browser`` y ``PYTHONPATH`` apuntando a runtime/.
 Al terminar cada prueba exitosa que usa el fixture ``page`` de
-pytest-playwright, en cada viewport de SF_BROWSER_VIEWPORTS: mide el
-desborde horizontal y ejecuta axe-core (axe-playwright-python). Solo la
-primera prueba auditada toma capturas, y un estado de pagina ya auditado
-(misma URL, DOM, medios y viewport) reutiliza el resultado de axe. Escribe un registro por prueba y viewport en
+pytest-playwright, en cada viewport de SF_BROWSER_VIEWPORTS mide el
+desborde horizontal, y en los de SF_BROWSER_AXE_VIEWPORTS ejecuta ademas
+axe-core (axe-playwright-python). Solo una prueba toma capturas, y un
+estado de pagina ya auditado (misma URL, DOM, medios y viewport) reutiliza
+el resultado de axe. Escribe un registro por prueba y viewport en
 SF_BROWSER_ARTIFACTS/axe/, que lee lib/browser-runner.mjs.
+
+Al pasar SF_BROWSER_DEADLINE (epoch en ms) no empieza mas pruebas: la
+sesion termina de forma ordenada y el JUnit informa lo que llego a
+ejecutarse, antes del corte forzado de la factory.
 """
 
 import hashlib
 import json
 import os
 import pathlib
+import time
 
 import pytest
 
@@ -27,9 +33,9 @@ MEDIA_QUERIES = [
     "(prefers-contrast: more)",
 ]
 
-STATE_SCRIPT = """queries => ({
+STATE_SCRIPT = """([queries, withHtml]) => ({
   overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-  html: document.documentElement.outerHTML,
+  html: withHtml ? document.documentElement.outerHTML : "",
   media: queries.map(query => window.matchMedia(query).matches)
 })"""
 
@@ -37,6 +43,49 @@ STATE_SCRIPT = """queries => ({
 def _viewports():
     raw = os.environ.get("SF_BROWSER_VIEWPORTS", "360,390,768,1024,1366")
     return [int(value) for value in raw.split(",") if value]
+
+
+def _axe_viewports():
+    raw = os.environ.get("SF_BROWSER_AXE_VIEWPORTS")
+    if not raw:
+        return _viewports()
+    return [int(value) for value in raw.split(",") if value]
+
+
+def _deadline_reached():
+    raw = os.environ.get("SF_BROWSER_DEADLINE")
+    return bool(raw) and time.time() * 1000 >= int(raw)
+
+
+def _claim_screenshots(artifacts):
+    # La primera prueba que crea el archivo toma las capturas.
+    try:
+        with open(artifacts / "cache" / "screenshots.claim", "x"):
+            return True
+    except FileExistsError:
+        return False
+
+
+def _read_cache(cache_file):
+    try:
+        return json.loads(cache_file.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_atomic(target, content):
+    temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+    temporary.write_text(content)
+    os.replace(temporary, target)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    # Despues de cada prueba: pytest no empieza la siguiente si shouldstop
+    # tiene un motivo.
+    yield
+    if nextitem is not None and _deadline_reached():
+        item.session.shouldstop = "Software Factory: tiempo de la suite de navegador agotado"
 
 
 def _artifacts():
@@ -68,26 +117,27 @@ def _audit(page, item):
     (artifacts / "screenshots").mkdir(parents=True, exist_ok=True)
     (artifacts / "cache").mkdir(parents=True, exist_ok=True)
 
-    # Las pruebas corren en serie: la primera auditada toma las capturas.
-    take_screenshots = not any((artifacts / "screenshots").iterdir())
+    take_screenshots = _claim_screenshots(artifacts)
+    axe_viewports = _axe_viewports()
     axe = Axe()
 
     for width in _viewports():
+        run_axe = width in axe_viewports
         page.set_viewport_size({"width": width, "height": HEIGHT})
         try:
             page.wait_for_load_state("networkidle")
         except Exception:
             pass
 
-        state = page.evaluate(STATE_SCRIPT, MEDIA_QUERIES)
+        state = page.evaluate(STATE_SCRIPT, [MEDIA_QUERIES, run_axe])
         key = hashlib.sha256(
             json.dumps([page.url, width, state["media"], state["html"]]).encode()
         ).hexdigest()
         cache_file = artifacts / "cache" / f"{key}.json"
 
-        if cache_file.exists():
-            violations = json.loads(cache_file.read_text())
-        else:
+        violations = _read_cache(cache_file) if run_axe else []
+
+        if violations is None:
             results = axe.run(page).response
             violations = [
                 {
@@ -101,7 +151,7 @@ def _audit(page, item):
                 }
                 for violation in results.get("violations", [])
             ]
-            cache_file.write_text(json.dumps(violations))
+            _write_atomic(cache_file, json.dumps(violations))
 
         overflow = state["overflow"]
         screenshot = f"screenshots/{ident}-{width}.png" if take_screenshots else None
@@ -117,6 +167,7 @@ def _audit(page, item):
             "viewport": width,
             "url": page.url,
             "overflow": bool(overflow),
+            "axe": run_axe,
             "violations": violations,
             "screenshot": screenshot,
         }

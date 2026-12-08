@@ -353,6 +353,9 @@ export function isValidQaPolicy(policy) {
     Number.isInteger(policy.browser.timeout_ms) &&
     policy.browser.timeout_ms > 0 &&
     policy.browser.timeout_ms <= policy.max_timeout_ms &&
+    Number.isInteger(policy.browser.workers) &&
+    policy.browser.workers >= 1 &&
+    policy.browser.workers <= 8 &&
     Number.isInteger(policy.browser.max_output_bytes) &&
     policy.browser.max_output_bytes > 0
   );

@@ -162,6 +162,16 @@ siempre con un timeout de Bash de 600000 ms.
   no se modifica para que pase; corregir el codigo)
   y, si existe, error_context (ruta absoluta con el
   estado de la pagina al fallar; leerlo).
+- Si la suite agota su tiempo, el issue timeout
+  lista las pruebas que pasaron, las que fallaron y
+  las que no llegaron a ejecutarse. Si una prueba
+  tuya queda interrumpida, revisar que no espere
+  algo que nunca ocurre. No agrupar escenarios en
+  una sola prueba para ahorrar tiempo: el limite es
+  de la politica; informarlo en warnings.
+- Las pruebas end-to-end corren en paralelo y sin
+  orden garantizado: cada una debe ser
+  independiente y cubrir un escenario.
 - Si falla, corregir la causa y volver a ejecutarlo.
 - Si no se logra que pase, entregar igual y
   explicar en warnings que falla y por que.

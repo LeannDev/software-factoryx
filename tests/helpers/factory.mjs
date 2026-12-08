@@ -693,11 +693,16 @@ export function usePythonRepo(t, config, extraFiles = {}) {
 //   violations:   [{ id, impact, viewports? }] en todos los registros.
 //   overflow:     viewports con desborde horizontal.
 //   skip_records: no escribir registros (prueba que no uso el fixture).
+//   no_axe:       registros sin axe en todos los viewports (fixture viejo
+//                 o manipulado); por defecto axe solo en los de
+//                 SF_BROWSER_AXE_VIEWPORTS, como el fixture real.
+//   stdout:       texto a escribir en la salida (mensajes del runner).
 //   exit:         codigo de salida (por defecto 1 si hay fallos).
 export const FAKE_BROWSER_LOGIC = [
   "function runBrowserSuite(fs, path, config, report) {",
   "  const artifacts = process.env.SF_BROWSER_ARTIFACTS;",
   '  const viewports = process.env.SF_BROWSER_VIEWPORTS.split(",").map(Number);',
+  '  const axeViewports = (process.env.SF_BROWSER_AXE_VIEWPORTS ?? process.env.SF_BROWSER_VIEWPORTS).split(",").map(Number);',
   "  const cases = config.cases;",
   '  const count = kind => cases.filter(item => item.kind === kind).length;',
   "  const body = cases.map((item, index) => {",
@@ -717,12 +722,13 @@ export const FAKE_BROWSER_LOGIC = [
   "  if (!config.skip_records) {",
   "    cases.filter(item => !item.kind).forEach((item, index) => {",
   "      for (const viewport of viewports) {",
+  "        const axe = !config.no_axe && axeViewports.includes(viewport);",
   "        const shot = `screenshots/${index}-${viewport}.png`;",
   '        fs.writeFileSync(path.join(artifacts, shot), "png");',
   '        fs.writeFileSync(path.join(artifacts, "axe", `${index}-${viewport}.json`), JSON.stringify({',
   '          schema_version: 1, test: item.name, file: config.file, viewport,',
-  '          url: "http://127.0.0.1:4173/", overflow: (config.overflow ?? []).includes(viewport),',
-  "          violations: (config.violations ?? [])",
+  '          url: "http://127.0.0.1:4173/", overflow: (config.overflow ?? []).includes(viewport), axe,',
+  "          violations: (axe ? config.violations ?? [] : [])",
   "            .filter(v => !v.viewports || v.viewports.includes(viewport))",
   '            .map(v => ({ id: v.id, impact: v.impact, help: `Ayuda ${v.id}`, nodes: ["#app"] })),',
   "          screenshot: shot",
@@ -730,6 +736,7 @@ export const FAKE_BROWSER_LOGIC = [
   "      }",
   "    });",
   "  }",
+  '  if (config.stdout) process.stdout.write(config.stdout);',
   '  if (config.stderr) process.stderr.write(config.stderr);',
   "  process.exit(config.exit ?? (count(\"failure\") > 0 ? 1 : 0));",
   "}"

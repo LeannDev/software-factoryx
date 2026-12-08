@@ -117,7 +117,9 @@
         "test",
         "--reporter=junit",
         "--retries=0",
-        "--workers=1",
+        "--workers={workers}",
+        "--fully-parallel",
+        "--global-timeout={global_timeout_ms}",
         "--browser=chromium",
         "--output={artifacts}/results",
         "{test_files}"
@@ -132,7 +134,8 @@
       "Importar siempre el fixture de la factory: const { test, expect } = await import(process.env.SF_BROWSER_FIXTURE); nunca test de @playwright/test directamente.",
       "Navegar con rutas relativas (page.goto(\"/\")): el servidor y baseURL los define playwright.config del proyecto.",
       "No mencionar SF_BROWSER_ARTIFACTS ni escribir registros de accesibilidad: los genera la factory.",
-      "No usar test.skip, test.fixme, test.only ni reintentos."
+      "No usar test.skip, test.fixme, test.only ni reintentos.",
+      "Las pruebas corren en paralelo, en varios workers y sin orden garantizado: cada una debe ser independiente (abrir su propia pagina y no depender del estado que deje otra). Escribir una prueba por escenario."
     ]
   }
 }

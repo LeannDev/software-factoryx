@@ -48,6 +48,10 @@
     1024,
     1366
   ],
+  "axe_viewports": [
+    360,
+    1366
+  ],
   "overflow_viewports": [
     360,
     390

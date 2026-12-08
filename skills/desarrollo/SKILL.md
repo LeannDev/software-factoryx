@@ -284,7 +284,9 @@ pruebas con el runner determinista de QA. Si el
 proyecto habilito el navegador (factory.config.json)
 y las pruebas unitarias pasaron, ejecuta tambien la
 suite end-to-end con la medicion de la factory
-(axe-core, desborde y capturas por viewport). El
+(desborde por viewport, axe-core en los viewports
+de auditoria y capturas), en paralelo y con un
+tiempo limite. El
 resultado queda en code.json, campo tests (la suite
 de navegador en tests.browser).
 

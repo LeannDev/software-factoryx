@@ -2,9 +2,12 @@
 // Suite de navegador (F5): pruebas end-to-end con Playwright, medidas por
 // el fixture de la factory (runtime/).
 //
-// CODE escribe las pruebas; el fixture, igual en todas, ejecuta axe-core,
-// mide el desborde horizontal y toma capturas en cada viewport al terminar
-// cada prueba que usa la pagina. Este modulo ejecuta la suite una vez por
+// CODE escribe las pruebas; el fixture, igual en todas, mide el desborde
+// horizontal en cada viewport, ejecuta axe-core en los de axe_viewports y
+// toma capturas al terminar cada prueba que usa la pagina. La suite corre
+// en paralelo (browser.workers de policies/qa.json) y se detiene de forma
+// ordenada antes del corte forzado, para informar lo que llego a
+// ejecutarse. Este modulo ejecuta la suite una vez por
 // intento, desde finalize-code.mjs, y deja todo en
 // .factory/tasks/<id>/browser/<intento>/ (ignorado por Git: no altera el
 // fingerprint). UI/UX y QA consumen el resultado registrado en code.json.
@@ -31,6 +34,47 @@ const ARTIFACTS_VARIABLE = "SF_BROWSER_ARTIFACTS";
 
 /** Margen del proceso intermedio sobre el tiempo de la suite. */
 const RUN_TREE_GRACE_MS = 30000;
+
+/**
+ * Margen entre el corte ordenado de la suite (--global-timeout de
+ * Playwright, SF_BROWSER_DEADLINE del plugin de pytest) y el corte forzado
+ * de run-tree.mjs: alcanza para terminar la prueba en curso, cerrar el
+ * servidor y escribir el JUnit con lo que llego a ejecutarse.
+ */
+const GRACEFUL_STOP_MS = 30000;
+
+/** Mensaje de Playwright al agotarse --global-timeout. */
+const GLOBAL_TIMEOUT_OUTPUT = /Timed out waiting [\d.]+m?s for the (?:entire )?test (?:suite|run)/i;
+
+/** Pruebas a listar por nombre en el detalle de un corte. */
+const LISTED_TESTS = 20;
+
+/**
+ * Tiempo del corte ordenado de la suite.
+ *
+ * @param {number} timeoutMs Tiempo total de la politica.
+ */
+export function globalTimeoutMs(timeoutMs) {
+  return timeoutMs - Math.min(GRACEFUL_STOP_MS, Math.floor(timeoutMs / 5));
+}
+
+/**
+ * @param {string[]} names
+ * @returns {string}
+ */
+function listTests(names) {
+  if (names.length === 0) {
+    return "(ninguna)";
+  }
+
+  const shown = names.slice(0, LISTED_TESTS).map(name => `  - ${name}`);
+  const rest = names.length - shown.length;
+
+  return [
+    ...shown,
+    ...(rest > 0 ? [`  - ... y ${rest} mas`] : [])
+  ].join("\n");
+}
 
 /**
  * Errores de la suite que no son del codigo sino del entorno: el servidor
@@ -140,9 +184,11 @@ function describeE2eFailure(failure, { root, testFiles, baseCommit }) {
  *
  * @param {string} artifactsDir
  * @param {number[]} viewports
+ * @param {number[]} axeViewports Viewports donde el registro tiene que
+ *   incluir axe-core; en el resto, axe es false y no hay violaciones.
  * @returns {{ records: any[], problems: string[] }}
  */
-function readRecords(artifactsDir, viewports) {
+function readRecords(artifactsDir, viewports, axeViewports) {
   const directory = path.join(artifactsDir, "axe");
   const records = [];
   const problems = [];
@@ -179,6 +225,12 @@ function readRecords(artifactsDir, viewports) {
       viewports.includes(record.viewport) &&
       typeof record.url === "string" &&
       typeof record.overflow === "boolean" &&
+      (record.axe === undefined || typeof record.axe === "boolean") &&
+      (record.axe !== false || (
+        !axeViewports.includes(record.viewport) &&
+        Array.isArray(record.violations) &&
+        record.violations.length === 0
+      )) &&
       Array.isArray(record.violations) &&
       record.violations.every((/** @type {any} */ item) =>
         typeof item?.id === "string" &&
@@ -197,7 +249,7 @@ function readRecords(artifactsDir, viewports) {
       continue;
     }
 
-    records.push({ ...record, screenshot });
+    records.push({ ...record, axe: record.axe !== false, screenshot });
   }
 
   return { records, problems };
@@ -277,6 +329,9 @@ export function runBrowser({
     duration_ms: 0,
     artifacts_dir: artifactsDir,
     viewports: uiPolicy.viewports,
+    axe_viewports: uiPolicy.axe_viewports,
+    workers: qaPolicy.browser.workers,
+    global_timeout_ms: globalTimeoutMs(qaPolicy.browser.timeout_ms),
     files: /** @type {string[]} */ ([]),
     interface_files: /** @type {string[]} */ ([]),
     execution: /** @type {any} */ (null),
@@ -347,11 +402,14 @@ export function runBrowser({
     }
 
     // 3. Ejecucion.
+    const globalTimeout = globalTimeoutMs(qaPolicy.browser.timeout_ms);
     const values = {
       artifacts: artifactsDir,
       report: reportFile,
       runtime: RUNTIME_DIR,
-      test_files: testFiles.map(file => `./${file}`)
+      test_files: testFiles.map(file => `./${file}`),
+      workers: String(qaPolicy.browser.workers),
+      global_timeout_ms: String(globalTimeout)
     };
 
     /** @type {Record<string, string>} */
@@ -368,6 +426,9 @@ export function runBrowser({
       SF_BROWSER_FIXTURE: path.join(RUNTIME_DIR, "playwright-fixture.mjs"),
       [ARTIFACTS_VARIABLE]: artifactsDir,
       SF_BROWSER_VIEWPORTS: uiPolicy.viewports.join(","),
+      SF_BROWSER_AXE_VIEWPORTS: uiPolicy.axe_viewports.join(","),
+      // Corte ordenado para los runners sin --global-timeout (pytest).
+      SF_BROWSER_DEADLINE: String(Date.now() + globalTimeout),
       SF_BROWSER_PROJECT_ROOT: root
     };
 
@@ -414,7 +475,12 @@ export function runBrowser({
 
     if (execution.timed_out) {
       violations.push("Tiempo de la suite de navegador agotado.");
-      issues.push({ kind: "timeout", detail: "Tiempo de la suite de navegador agotado." });
+      issues.push({
+        kind: "timeout",
+        detail:
+          `Tiempo de la suite de navegador agotado (${qaPolicy.browser.timeout_ms / 1000} s) ` +
+          "sin que el runner informara resultados: alguna prueba o el servidor no termino."
+      });
       return finish();
     }
 
@@ -424,6 +490,49 @@ export function runBrowser({
 
     // Sin pruebas ejecutadas por un problema del servidor: no es del codigo.
     const output = `${execution.stdout}\n${execution.stderr}`;
+
+    // Corte ordenado: el runner se detuvo al agotarse el tiempo y escribio
+    // el JUnit con lo que llego a ejecutarse (las pruebas interrumpidas o
+    // sin ejecutar quedan como omitidas).
+    const deadlineReached =
+      parsed !== null &&
+      !(execution.passed && parsed.counts.skipped === 0) &&
+      (GLOBAL_TIMEOUT_OUTPUT.test(output) || execution.duration_ms >= globalTimeout);
+
+    if (deadlineReached) {
+      result.counts = parsed.counts;
+
+      for (const failure of parsed.failures) {
+        issues.push(describeE2eFailure(failure, { root, testFiles, baseCommit }));
+      }
+
+      const names = (/** @type {string} */ status) =>
+        parsed.cases.filter(item => item.status === status).map(item => item.name);
+      const notRun = names("skipped");
+
+      result.not_run = notRun;
+      violations.push("Tiempo de la suite de navegador agotado.");
+      issues.push({
+        kind: "timeout",
+        detail: [
+          `La suite de navegador se detuvo al agotar su tiempo (${globalTimeout / 1000} s, ` +
+          `${qaPolicy.browser.workers} workers): ${parsed.counts.pass} pasaron, ` +
+          `${parsed.counts.fail} fallaron y ${notRun.length} no llegaron a ejecutarse o se interrumpieron.`,
+          "Pasaron:",
+          listTests(names("passed")),
+          "Fallaron (ver los fallos e2e):",
+          listTests(names("failed")),
+          "Sin ejecutar o interrumpidas:",
+          notRun.length > 0
+            ? listTests(notRun)
+            : "  (el runner no lista las que no empezaron: faltan las que no figuran arriba)",
+          "Si una prueba nueva figura entre las interrumpidas, revisar que no quede esperando " +
+          "algo que nunca ocurre. No agrupar escenarios para ahorrar tiempo: el limite es de la politica."
+        ].join("\n")
+      });
+
+      return finish();
+    }
 
     if (
       !execution.passed &&
@@ -482,7 +591,11 @@ export function runBrowser({
     }
 
     // 4. Registros del fixture.
-    const { records, problems } = readRecords(artifactsDir, uiPolicy.viewports);
+    const { records, problems } = readRecords(
+      artifactsDir,
+      uiPolicy.viewports,
+      uiPolicy.axe_viewports
+    );
     result.records = records.length;
 
     for (const problem of problems) {
@@ -557,7 +670,10 @@ export function runBrowser({
       }
     }
 
-    result.blocking_violations = [...blocking.values()];
+    result.blocking_violations = [...blocking.values()].map(item => ({
+      ...item,
+      viewports: [...item.viewports].sort((a, b) => a - b)
+    }));
 
     for (const item of result.blocking_violations) {
       issues.push({

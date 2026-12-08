@@ -118,7 +118,9 @@ navegador real y midio cada pagina en los viewports
 de la politica:
 
 - browser.nonblocking_violations: violaciones de
-  axe-core con impacto moderate o minor. Son
+  axe-core con impacto moderate o minor, medidas en
+  browser.axe_viewports (el desborde se mide en
+  todos los browser.viewports). Son
   mediciones, no hipotesis: citar la regla (por
   ejemplo, region o landmark-one-main) como
   evidencia del hallazgo. Las critical y serious, y

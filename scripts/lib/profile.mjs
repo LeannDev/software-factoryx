@@ -323,7 +323,9 @@ function browserProblems(browser) {
   const command = browser.command;
   check(
     isPlainObject(command) &&
-    isValidArgs(command.args, ["artifacts", "report", "test_files", "runtime"]) &&
+    isValidArgs(command.args, [
+      "artifacts", "report", "test_files", "runtime", "workers", "global_timeout_ms"
+    ]) &&
     command.args.includes("{test_files}") &&
     command.format === "junit" &&
     isPlainObject(command.env) &&
@@ -1042,10 +1044,12 @@ function browserSummary(effective) {
     "",
     ...effective.browser.discovery.map((/** @type {string} */ item) => `- \`${item}\``),
     "",
-    "Al terminar cada prueba que usa la pagina, la factory ejecuta axe-core,",
-    "mide el desborde horizontal y toma capturas en cada viewport. Las",
-    "violaciones critical y serious, el desborde en el viewport minimo y",
-    "las pruebas fallidas bloquean CODE.",
+    "Al terminar cada prueba que usa la pagina, la factory mide el desborde",
+    "horizontal en cada viewport, ejecuta axe-core en los viewports de",
+    "auditoria y toma capturas. Las violaciones critical y serious, el",
+    "desborde en el viewport minimo y las pruebas fallidas bloquean CODE.",
+    "La suite tiene un tiempo limite: al agotarse, informa las pruebas que",
+    "pasaron, las que fallaron y las que no llegaron a ejecutarse.",
     ""
   ];
 }
