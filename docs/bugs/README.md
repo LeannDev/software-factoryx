@@ -13,6 +13,7 @@
 | [B-102](open/B-102-repo-vacio-sin-perfil.md) | Un repositorio vacío no detecta perfil | Baja (fricción) |
 | [B-103](open/B-103-control-cruzado-por-conteo.md) | El control de pruebas auditadas compara cantidades, no nombres | Baja |
 | [B-104](open/B-104-decide-no-verifica-persona.md) | `decide.mjs` no puede comprobar que lo ejecuta una persona | Media (limitación) |
+| [B-105](open/B-105-informes-persistidos-por-el-orquestador.md) | Nada comprueba que el orquestador persista los informes sin modificarlos | Media |
 
 ## Resueltos
 
