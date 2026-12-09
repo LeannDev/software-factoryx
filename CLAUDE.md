@@ -8,6 +8,10 @@ Un **plugin de Claude Code** (`.claude-plugin/plugin.json`, nombre `software-fac
 
 Todo el código, los mensajes de error, los agentes y las skills están en español (sin tildes en los scripts). Mantener ese idioma y estilo.
 
+## Bases
+
+Antes de modificar o crear cualquier pieza, consultar `docs/bases.md`: determinista, programática, con contexto (nunca a ciegas), persona solo en riesgo alto, integrar exactamente lo verificado. Un cambio que rompa una base se discute primero.
+
 ## Comandos
 
 No hay `package.json`, build ni linter. Los scripts son ESM puros (`.mjs`) que usan solo módulos `node:` integrados.
