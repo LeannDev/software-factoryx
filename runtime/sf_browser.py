@@ -4,9 +4,12 @@ Se carga con ``-p sf_browser`` y ``PYTHONPATH`` apuntando a runtime/.
 Al terminar cada prueba exitosa que usa el fixture ``page`` de
 pytest-playwright, en cada viewport de SF_BROWSER_VIEWPORTS mide el
 desborde horizontal, y en los de SF_BROWSER_AXE_VIEWPORTS ejecuta ademas
-axe-core (axe-playwright-python). Solo una prueba toma capturas, y un
-estado de pagina ya auditado (misma URL, DOM, medios y viewport) reutiliza
-el resultado de axe. Escribe un registro por prueba y viewport en
+axe-core (axe-playwright-python). Las capturas las toman las pruebas de
+SF_BROWSER_SCREENSHOT_FILES (los specs de la tarea), una por estado
+distinto, y un estado de pagina ya auditado (misma URL, DOM, medios y
+viewport) reutiliza el resultado de axe. Una pagina con JavaScript
+deshabilitado se audita con una copia de su DOM sin scripts (ver
+playwright-fixture.mjs). Escribe un registro por prueba y viewport en
 SF_BROWSER_ARTIFACTS/axe/, que lee lib/browser-runner.mjs.
 
 Al pasar SF_BROWSER_DEADLINE (epoch en ms) no empieza mas pruebas: la
@@ -18,6 +21,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import time
 
 import pytest
@@ -57,10 +61,10 @@ def _deadline_reached():
     return bool(raw) and time.time() * 1000 >= int(raw)
 
 
-def _claim_screenshots(artifacts):
-    # La primera prueba que crea el archivo toma las capturas.
+def _claim(artifacts, name):
+    # La primera prueba que crea el archivo se queda con la captura.
     try:
-        with open(artifacts / "cache" / "screenshots.claim", "x"):
+        with open(artifacts / "cache" / f"{name}.claim", "x"):
             return True
     except FileExistsError:
         return False
@@ -104,6 +108,79 @@ def pytest_runtest_makereport(item, call):
     setattr(item, "sf_report_" + report.when, report)
 
 
+RUNS_SCRIPTS = """() => {
+  let ran = false;
+  const target = document.createElement("div");
+  target.addEventListener("sf", () => { ran = true; });
+  target.dispatchEvent(new Event("sf"));
+  return ran;
+}"""
+
+
+def _summarize(response):
+    return [
+        {
+            "id": violation["id"],
+            "impact": violation.get("impact"),
+            "help": violation.get("help", ""),
+            "nodes": [
+                " ".join(node.get("target", []))
+                for node in violation.get("nodes", [])[:MAX_NODES]
+            ],
+        }
+        for violation in response.get("violations", [])
+    ]
+
+
+def _open_copy(page, html, media):
+    """Copia sin scripts de una pagina con JavaScript deshabilitado, servida
+    en su misma URL dentro de un contexto con JavaScript (axe lo necesita)."""
+    url = page.url
+    if not re.match(r"^https?:", url, re.IGNORECASE):
+        return None
+
+    body = "<!doctype html>" + re.sub(
+        r"</noscript>",
+        "</div>",
+        re.sub(
+            r"<noscript\b",
+            "<div data-sf-noscript",
+            re.sub(r"<script\b[^>]*>[\s\S]*?</script>", "", html, flags=re.IGNORECASE),
+            flags=re.IGNORECASE,
+        ),
+        flags=re.IGNORECASE,
+    )
+
+    options = {
+        "java_script_enabled": True,
+        "viewport": page.viewport_size,
+        "color_scheme": "dark" if media[0] else "light",
+        "reduced_motion": "reduce" if media[1] else "no-preference",
+        "forced_colors": "active" if media[2] else "none",
+    }
+    try:
+        context = page.context.browser.new_context(
+            **options, contrast="more" if media[3] else "no-preference"
+        )
+    except TypeError:
+        context = page.context.browser.new_context(**options)
+
+    copy = context.new_page()
+
+    def handle(route):
+        request = route.request
+        if request.resource_type == "script":
+            route.abort()
+        elif request.is_navigation_request() and request.url == url:
+            route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
+        else:
+            route.continue_()
+
+    copy.route("**/*", handle)
+    copy.goto(url)
+    return context, copy
+
+
 def _audit(page, item):
     from axe_playwright_python.sync_playwright import Axe
 
@@ -117,64 +194,88 @@ def _audit(page, item):
     (artifacts / "screenshots").mkdir(parents=True, exist_ok=True)
     (artifacts / "cache").mkdir(parents=True, exist_ok=True)
 
-    take_screenshots = _claim_screenshots(artifacts)
+    # Capturas: las pruebas de los specs de la tarea, una por estado
+    # distinto en los viewports de axe; sin esa lista, una sola prueba en
+    # todos los viewports.
+    screenshot_files = [
+        value for value in os.environ.get("SF_BROWSER_SCREENSHOT_FILES", "").split(",") if value
+    ]
+    task_test = file in screenshot_files
+    fallback_screenshots = not screenshot_files and _claim(artifacts, "screenshots")
     axe_viewports = _axe_viewports()
+    javascript = bool(page.evaluate(RUNS_SCRIPTS))
     axe = Axe()
+    copy = None
+    copy_opened = False
 
-    for width in _viewports():
-        run_axe = width in axe_viewports
-        page.set_viewport_size({"width": width, "height": HEIGHT})
-        try:
-            page.wait_for_load_state("networkidle")
-        except Exception:
-            pass
+    try:
+        for width in _viewports():
+            run_axe = width in axe_viewports
+            page.set_viewport_size({"width": width, "height": HEIGHT})
+            try:
+                page.wait_for_load_state("networkidle")
+            except Exception:
+                pass
 
-        state = page.evaluate(STATE_SCRIPT, [MEDIA_QUERIES, run_axe])
-        key = hashlib.sha256(
-            json.dumps([page.url, width, state["media"], state["html"]]).encode()
-        ).hexdigest()
-        cache_file = artifacts / "cache" / f"{key}.json"
+            state = page.evaluate(STATE_SCRIPT, [MEDIA_QUERIES, run_axe])
+            violations = []
+            audited = run_axe
+            axe_skipped = None
+            key = None
 
-        violations = _read_cache(cache_file) if run_axe else []
+            if run_axe:
+                key = hashlib.sha256(
+                    json.dumps([page.url, width, state["media"], javascript, state["html"]]).encode()
+                ).hexdigest()
+                cache_file = artifacts / "cache" / f"{key}.json"
+                violations = _read_cache(cache_file)
 
-        if violations is None:
-            results = axe.run(page).response
-            violations = [
-                {
-                    "id": violation["id"],
-                    "impact": violation.get("impact"),
-                    "help": violation.get("help", ""),
-                    "nodes": [
-                        " ".join(node.get("target", []))
-                        for node in violation.get("nodes", [])[:MAX_NODES]
-                    ],
-                }
-                for violation in results.get("violations", [])
-            ]
-            _write_atomic(cache_file, json.dumps(violations))
+                if violations is None and javascript:
+                    violations = _summarize(axe.run(page).response)
+                    _write_atomic(cache_file, json.dumps(violations))
+                elif violations is None:
+                    if not copy_opened:
+                        copy = _open_copy(page, state["html"], state["media"])
+                        copy_opened = True
+                    if copy:
+                        copy[1].set_viewport_size({"width": width, "height": HEIGHT})
+                        violations = _summarize(axe.run(copy[1]).response)
+                        _write_atomic(cache_file, json.dumps(violations))
+                    else:
+                        violations = []
+                        audited = False
+                        axe_skipped = "javascript_disabled"
 
-        overflow = state["overflow"]
-        screenshot = f"screenshots/{ident}-{width}.png" if take_screenshots else None
-        if screenshot:
-            page.screenshot(
-                path=str(artifacts / screenshot), full_page=True, animations="disabled"
+            take = fallback_screenshots or (
+                task_test and key is not None and _claim(artifacts, f"screenshot-{key}")
             )
+            screenshot = f"screenshots/{ident}-{width}.png" if take else None
+            if screenshot:
+                page.screenshot(
+                    path=str(artifacts / screenshot), full_page=True, animations="disabled"
+                )
 
-        record = {
-            "schema_version": 1,
-            "test": title,
-            "file": file,
-            "viewport": width,
-            "url": page.url,
-            "overflow": bool(overflow),
-            "axe": run_axe,
-            "violations": violations,
-            "screenshot": screenshot,
-        }
+            record = {
+                "schema_version": 1,
+                "test": title,
+                "file": file,
+                "viewport": width,
+                "url": page.url,
+                "overflow": bool(state["overflow"]),
+                "javascript": javascript,
+                "axe": audited,
+                "violations": violations,
+                "screenshot": screenshot,
+            }
+            if axe_skipped:
+                record["axe_skipped"] = axe_skipped
 
-        (artifacts / "axe" / f"{ident}-{width}.json").write_text(
-            json.dumps(record, indent=2)
-        )
+            (artifacts / "axe" / f"{ident}-{width}.json").write_text(
+                json.dumps(record, indent=2)
+            )
+    finally:
+        if copy:
+            copy[0].close()
 
 
 @pytest.fixture(autouse=True)

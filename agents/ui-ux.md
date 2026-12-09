@@ -126,10 +126,18 @@ de la politica:
   evidencia del hallazgo. Las critical y serious, y
   el desborde horizontal, ya bloquearon CODE: si
   llegaste aca, no existen.
-- browser.screenshots: rutas de capturas reales
-  (una por viewport). Revisarlas con Read, que puede
-  leer imagenes, para evaluar jerarquia, espaciado,
-  legibilidad y adaptacion a cada ancho.
+- browser.screenshots: rutas de capturas reales.
+  Salen de las pruebas end-to-end de la tarea: cada
+  una muestra el estado final de una prueba (por
+  ejemplo, sin resultados o en tema oscuro) en un
+  viewport. browser.screenshot_details indica la
+  prueba y el viewport de cada captura. Revisarlas
+  con Read, que puede leer imagenes, para evaluar
+  jerarquia, espaciado, legibilidad y adaptacion a
+  cada ancho.
+- browser.axe_skipped: pruebas sin JavaScript que
+  axe no pudo auditar (la pagina no se servia por
+  http). Revisar esos estados de forma estatica.
 
 Basar en las capturas solo lo que se ve en ellas.
 

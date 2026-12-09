@@ -225,9 +225,17 @@ function readRecords(artifactsDir, viewports, axeViewports) {
       viewports.includes(record.viewport) &&
       typeof record.url === "string" &&
       typeof record.overflow === "boolean" &&
+      (record.javascript === undefined || typeof record.javascript === "boolean") &&
       (record.axe === undefined || typeof record.axe === "boolean") &&
+      (record.axe_skipped === undefined || (
+        record.axe_skipped === "javascript_disabled" &&
+        record.axe === false &&
+        record.javascript === false
+      )) &&
+      // Sin axe solo fuera de axe_viewports, o en una pagina sin
+      // JavaScript cuya copia no se pudo servir (URL que no es http).
       (record.axe !== false || (
-        !axeViewports.includes(record.viewport) &&
+        (!axeViewports.includes(record.viewport) || record.axe_skipped !== undefined) &&
         Array.isArray(record.violations) &&
         record.violations.length === 0
       )) &&
@@ -334,6 +342,7 @@ export function runBrowser({
     global_timeout_ms: globalTimeoutMs(qaPolicy.browser.timeout_ms),
     files: /** @type {string[]} */ ([]),
     interface_files: /** @type {string[]} */ ([]),
+    screenshot_files: /** @type {string[]} */ ([]),
     execution: /** @type {any} */ (null),
     counts: /** @type {any} */ (null),
     records: 0,
@@ -341,6 +350,8 @@ export function runBrowser({
     nonblocking_violations: /** @type {any[]} */ ([]),
     overflow: /** @type {any[]} */ ([]),
     screenshots: /** @type {string[]} */ ([]),
+    screenshot_details: /** @type {any[]} */ ([]),
+    axe_skipped: /** @type {any[]} */ ([]),
     violations,
     issues
   };
@@ -368,6 +379,9 @@ export function runBrowser({
 
     result.files = testFiles;
     result.interface_files = interfaceFiles(changed, uiPolicy);
+    // Las capturas para UI/UX salen de los specs que creo o modifico la
+    // tarea: muestran la funcionalidad, no una prueba cualquiera.
+    result.screenshot_files = testFiles.filter(file => changed.includes(file));
 
     if (testFiles.length === 0) {
       if (result.interface_files.length > 0 &&
@@ -427,6 +441,7 @@ export function runBrowser({
       [ARTIFACTS_VARIABLE]: artifactsDir,
       SF_BROWSER_VIEWPORTS: uiPolicy.viewports.join(","),
       SF_BROWSER_AXE_VIEWPORTS: uiPolicy.axe_viewports.join(","),
+      SF_BROWSER_SCREENSHOT_FILES: result.screenshot_files.join(","),
       // Corte ordenado para los runners sin --global-timeout (pytest).
       SF_BROWSER_DEADLINE: String(Date.now() + globalTimeout),
       SF_BROWSER_PROJECT_ROOT: root
@@ -634,6 +649,16 @@ export function runBrowser({
     const blocking = new Map();
 
     for (const record of records) {
+      if (record.axe_skipped && !result.axe_skipped.some(item =>
+        item.test === record.test && item.file === record.file)) {
+        result.axe_skipped.push({
+          test: record.test,
+          file: record.file,
+          url: record.url,
+          reason: record.axe_skipped
+        });
+      }
+
       for (const violation of record.violations) {
         const entry = {
           rule: violation.id,
@@ -704,16 +729,29 @@ export function runBrowser({
       violations.push("La pagina se desborda horizontalmente.");
     }
 
-    // 6. Capturas para UI/UX: los viewports de la primera prueba.
+    // 6. Capturas para UI/UX. Con specs de la tarea, cada prueba captura
+    // sus estados distintos: se toman prueba por prueba (todos sus
+    // viewports juntos, para ver cada estado en movil y escritorio) hasta
+    // max_screenshots. Sin ellos, los viewports de la primera prueba.
     const ordered = records
       .filter(item => item.screenshot !== null)
-      .sort((a, b) => a.test.localeCompare(b.test) || a.viewport - b.viewport);
+      .sort((a, b) =>
+        a.file.localeCompare(b.file) ||
+        a.test.localeCompare(b.test) ||
+        a.viewport - b.viewport);
     const first = ordered[0]?.test;
+    const selected = (result.screenshot_files.length > 0
+      ? ordered
+      : ordered.filter(item => item.test === first)
+    ).slice(0, uiPolicy.max_screenshots);
 
-    result.screenshots = ordered
-      .filter(item => item.test === first)
-      .slice(0, uiPolicy.max_screenshots)
-      .map(item => item.screenshot);
+    result.screenshots = selected.map(item => item.screenshot);
+    result.screenshot_details = selected.map(item => ({
+      path: item.screenshot,
+      test: item.test,
+      file: item.file,
+      viewport: item.viewport
+    }));
 
     return finish();
   } finally {

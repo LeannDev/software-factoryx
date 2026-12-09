@@ -56,7 +56,7 @@
     360,
     390
   ],
-  "max_screenshots": 5,
+  "max_screenshots": 6,
   "require_e2e_for_interface_changes": true,
   "mobile_design": {
     "scope": "Se aplica solo al codigo nuevo o modificado por la tarea. No exige refactorizar estilos existentes. Si el proyecto usa un framework de estilos (por ejemplo Tailwind o Bootstrap), respetar sus breakpoints y utilidades.",

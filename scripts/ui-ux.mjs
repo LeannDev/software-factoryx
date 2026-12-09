@@ -220,6 +220,8 @@ try {
           artifacts_dir: browserRun.artifacts_dir,
           nonblocking_violations: browserRun.nonblocking_violations,
           screenshots: browserRun.screenshots.slice(0, policy.max_screenshots),
+          screenshot_details: (browserRun.screenshot_details ?? []).slice(0, policy.max_screenshots),
+          axe_skipped: browserRun.axe_skipped ?? [],
           viewports: browserRun.viewports,
           axe_viewports: browserRun.axe_viewports ?? browserRun.viewports
         }

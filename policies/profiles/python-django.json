@@ -207,7 +207,8 @@
       "Las pruebas end-to-end se escriben con pytest-playwright en tests/e2e/test_*.py, usando el fixture page.",
       "Usar live_server de pytest-django como servidor (page.goto(live_server.url + \"/\")) y la marca pytest.mark.django_db.",
       "La factory audita automaticamente cada prueba que usa page: no llamar a axe ni escribir registros, y no mencionar SF_BROWSER_ARTIFACTS.",
-      "No usar skip, xfail ni reintentos."
+      "No usar skip, xfail ni reintentos.",
+      "Para probar la pagina sin JavaScript, marcar la prueba con @pytest.mark.browser_context_args(java_script_enabled=False) y usar el fixture page: la factory la audita igual (axe sobre una copia del DOM sin scripts). No crear contextos ni paginas con browser.new_context(): no se auditan."
     ]
   }
 }

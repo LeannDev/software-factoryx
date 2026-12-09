@@ -395,3 +395,12 @@ restriccion de la factory. Cada uno es un objeto:
   resolverlo. No repetirlo ademas en deviations.
 - No usarlo para dificultades de implementacion:
   solo para contradicciones reales y verificables.
+- Las restricciones de la factory incluyen sus
+  herramientas: el fixture de navegador, el runner,
+  las politicas y el perfil. Si el plan pide una
+  estrategia que la factory no admite (por ejemplo,
+  una prueba que su auditoria no puede medir) y la
+  reemplazas por otra, eso es un plan_conflict, no
+  una deviation: declarar el requisito, la
+  limitacion y el error que la muestra. deviations
+  es para decisiones tuyas que el plan permite.

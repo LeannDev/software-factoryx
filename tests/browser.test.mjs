@@ -109,7 +109,13 @@ test("navegador: la suite pasa, deja los artefactos en .factory y no ensucia el 
   assert.equal(browser.counts.pass, 1);
   assert.equal(browser.records, 5);
   assert.deepEqual(browser.viewports, [360, 390, 768, 1024, 1366]);
-  assert.equal(browser.screenshots.length, 5);
+  // La spec es de la tarea: captura su estado en los viewports de axe.
+  assert.deepEqual(browser.screenshot_files, ["tests/e2e/home.spec.mjs"]);
+  assert.equal(browser.screenshots.length, 2);
+  assert.deepEqual(browser.screenshot_details.map(item => [item.test, item.viewport]), [
+    ["muestra el titulo", 360],
+    ["muestra el titulo", 1366]
+  ]);
   assert.ok(browser.artifacts_dir.startsWith(repo.taskFile("browser")));
   assert.ok(browser.screenshots.every(file => file.startsWith(browser.artifacts_dir)));
 
@@ -212,7 +218,8 @@ test("navegador: una violacion serious bloquea y una moderate llega a UI/UX", t 
   assert.equal(snapshot.browser.nonblocking_violations.length, 2);
   assert.deepEqual(snapshot.browser.axe_viewports, [360, 1366]);
   assert.equal(snapshot.browser.nonblocking_violations[0].rule, "region");
-  assert.equal(snapshot.browser.screenshots.length, 5);
+  assert.equal(snapshot.browser.screenshots.length, 2);
+  assert.equal(snapshot.browser.screenshot_details.length, 2);
   set({});
 });
 
@@ -224,6 +231,69 @@ test("navegador: UI/UX recibe como maximo las capturas de la politica", t => {
   repo.toUiUxPending({ files: BROWSER_FILES, report: browserCodeReport() });
 
   assert.equal(repo.readTaskFile("ui-ux-snapshot.json").browser.screenshots.length, 1);
+});
+
+test("navegador: las capturas salen de las specs de la tarea, prueba por prueba", t => {
+  const pluginRoot = usePluginCopy(t, {
+    policies: { "ui-ux.json": policy => ({ ...policy, max_screenshots: 3 }) }
+  });
+  const { repo } = useBrowserRepo(t, {
+    cases: [{ name: "busca" }, { name: "sin resultados" }]
+  }, { pluginRoot });
+  const browser = toCode(repo).tests.browser;
+
+  // Los dos viewports de la primera prueba antes que la segunda.
+  assert.deepEqual(browser.screenshot_details.map(item => [item.test, item.viewport]), [
+    ["busca", 360],
+    ["busca", 1366],
+    ["sin resultados", 360]
+  ]);
+});
+
+test("navegador: sin specs de la tarea, la primera prueba captura todos los viewports", t => {
+  // La spec ya existia: la tarea solo cambia la interfaz.
+  const { repo } = useBrowserRepo(t, {
+    cases: [{ name: "muestra el titulo" }, { name: "otra" }]
+  }, { commit: { "tests/e2e/home.spec.mjs": BROWSER_FILES["tests/e2e/home.spec.mjs"] } });
+  const files = Object.fromEntries(
+    Object.entries(BROWSER_FILES).filter(([file]) => file !== "tests/e2e/home.spec.mjs")
+  );
+  const browser = toCode(repo, files, browserCodeReport({ files_created: Object.keys(files), tests_created: ["tests/sum.test.mjs"] })).tests.browser;
+
+  assert.deepEqual(browser.screenshot_files, []);
+  assert.deepEqual(
+    browser.screenshot_details.map(item => item.viewport),
+    [360, 390, 768, 1024, 1366]
+  );
+  assert.ok(browser.screenshot_details.every(item => item.test === "muestra el titulo"));
+});
+
+test("navegador: una pagina sin JavaScript que axe no pudo auditar se informa y no bloquea", t => {
+  const { repo } = useBrowserRepo(t, { no_javascript: true });
+  const code = toCode(repo);
+
+  assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues));
+  assert.deepEqual(code.tests.browser.axe_skipped, [{
+    test: "muestra el titulo",
+    file: "tests/e2e/home.spec.mjs",
+    url: "http://127.0.0.1:4173/",
+    reason: "javascript_disabled"
+  }]);
+
+  // Un motivo desconocido invalida el registro.
+  const other = useBrowserRepo(t, { no_javascript: true, axe_skipped: "otro" });
+  const blocked = toCode(other.repo);
+  assert.ok(kinds(blocked).includes("unparseable_output"));
+  assert.match(blocked.tests.issues[0].detail, /Registro invalido/);
+});
+
+test("navegador: UI/UX recibe las capturas con su prueba y las paginas sin axe", t => {
+  const { repo } = useBrowserRepo(t, { no_javascript: true });
+  repo.toUiUxPending({ files: BROWSER_FILES, report: browserCodeReport() });
+
+  const browser = repo.readTaskFile("ui-ux-snapshot.json").browser;
+  assert.equal(browser.screenshot_details[0].test, "muestra el titulo");
+  assert.equal(browser.axe_skipped.length, 1);
 });
 
 test("navegador: el desborde bloquea solo en los viewports de la politica", t => {

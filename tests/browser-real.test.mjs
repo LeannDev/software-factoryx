@@ -38,7 +38,7 @@ const SPEC = [
   ""
 ].join("\n");
 
-function realRepo(t, page, spec = SPEC, { pluginRoot } = {}) {
+function realRepo(t, page, spec = SPEC, { pluginRoot, port = null } = {}) {
   const repo = useRepo(t, {
     pluginRoot,
     env: { PLAYWRIGHT_BROWSERS_PATH: path.join(installation, "browsers") }
@@ -46,7 +46,11 @@ function realRepo(t, page, spec = SPEC, { pluginRoot } = {}) {
   repo.commit({
     ".gitignore": ".factory/\nnode_modules\n",
     "factory.config.json": JSON.stringify({ schema_version: 1, browser: { enabled: true } }),
-    "playwright.config.mjs": 'export default { testDir: "tests/e2e" };\n'
+    "playwright.config.mjs": port === null
+      ? 'export default { testDir: "tests/e2e" };\n'
+      : `export default { testDir: "tests/e2e", use: { baseURL: "http://127.0.0.1:${port}" }, ` +
+        `webServer: { command: "python3 -m http.server ${port} --bind 127.0.0.1 --directory src", ` +
+        `url: "http://127.0.0.1:${port}/index.html", reuseExistingServer: false } };\n`
   });
   fs.symlinkSync(path.join(installation, "node_modules"), repo.path("node_modules"));
 
@@ -72,7 +76,8 @@ test("Playwright real: el fixture audita cada viewport y la suite pasa", { skip,
   assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues, null, 2));
   assert.equal(browser.counts.pass, 1);
   assert.equal(browser.records, 5);
-  assert.equal(browser.screenshots.length, 5);
+  // La spec es de la tarea: su estado en los viewports de axe.
+  assert.equal(browser.screenshots.length, 2);
   assert.ok(browser.screenshots.every(file => fs.statSync(file).size > 0));
 
   // axe solo en los viewports de auditoria; el desborde, en todos.
@@ -134,7 +139,56 @@ test("Playwright real: varias pruebas en paralelo, todas auditadas y una sola co
   assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues, null, 2));
   assert.equal(browser.counts.pass, 4);
   assert.equal(browser.records, 20);
-  assert.equal(fs.readdirSync(path.join(browser.artifacts_dir, "screenshots")).length, 5);
+
+  // Cada prueba de la tarea deja un estado distinto: 4 x (360, 1366)
+  // capturas, y UI/UX recibe las de la politica, prueba por prueba.
+  assert.equal(fs.readdirSync(path.join(browser.artifacts_dir, "screenshots")).length, 8);
+  assert.deepEqual(browser.screenshot_details.map(item => [item.test, item.viewport]), [
+    ["caso 1", 360], ["caso 1", 1366],
+    ["caso 2", 360], ["caso 2", 1366],
+    ["caso 3", 360], ["caso 3", 1366]
+  ]);
+});
+
+const NO_JS_SPEC = [
+  "const { test, expect } = await import(process.env.SF_BROWSER_FIXTURE);",
+  "",
+  "test.use({ javaScriptEnabled: false });",
+  "",
+  'test("sin JavaScript se ve el titulo", async ({ page }) => {',
+  "  await page.goto(process.env.SF_TEST_URL ?? \"/index.html\");",
+  '  await expect(page.locator("h1")).toHaveText("Suma");',
+  "});",
+  ""
+].join("\n");
+
+test("Playwright real: una pagina sin JavaScript se audita con una copia de su DOM", { skip, timeout: 240000 }, t => {
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const { code } = realRepo(
+    t,
+    PAGE.replace("<p>Resultado: 5</p>", '<p>Resultado: 5</p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">'),
+    NO_JS_SPEC,
+    { port }
+  );
+  const browser = code.tests.browser;
+
+  assert.equal(browser.counts?.pass, 1, JSON.stringify(code.tests.issues, null, 2));
+  assert.deepEqual(browser.axe_skipped, []);
+  assert.ok(
+    browser.blocking_violations.some(item => item.rule === "image-alt"),
+    JSON.stringify(browser.blocking_violations, null, 2)
+  );
+});
+
+test("Playwright real: sin JavaScript y fuera de http, axe se omite y se informa", { skip, timeout: 240000 }, t => {
+  const { code } = realRepo(t, PAGE, NO_JS_SPEC.replace(
+    'process.env.SF_TEST_URL ?? \"/index.html\"',
+    "`file://${process.cwd()}/src/index.html`"
+  ));
+  const browser = code.tests.browser;
+
+  assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues, null, 2));
+  assert.deepEqual(browser.axe_skipped.map(item => item.reason), ["javascript_disabled"]);
 });
 
 test("Playwright real: al agotarse el tiempo la suite se detiene e informa lo ejecutado", { skip, timeout: 240000 }, t => {

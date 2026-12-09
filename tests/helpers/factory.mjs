@@ -696,7 +696,12 @@ export function usePythonRepo(t, config, extraFiles = {}) {
 //   no_axe:       registros sin axe en todos los viewports (fixture viejo
 //                 o manipulado); por defecto axe solo en los de
 //                 SF_BROWSER_AXE_VIEWPORTS, como el fixture real.
+//   no_javascript: registros de una pagina sin JavaScript cuya copia no se
+//                 pudo auditar (axe false, axe_skipped javascript_disabled).
 //   stdout:       texto a escribir en la salida (mensajes del runner).
+// Capturas como el fixture real: con SF_BROWSER_SCREENSHOT_FILES, las
+// pruebas de esos specs en los viewports de axe; sin ella, la primera
+// prueba en todos.
 //   exit:         codigo de salida (por defecto 1 si hay fallos).
 export const FAKE_BROWSER_LOGIC = [
   "function runBrowserSuite(fs, path, config, report) {",
@@ -719,15 +724,20 @@ export const FAKE_BROWSER_LOGIC = [
   "    return `${open}</testcase>`;",
   '  }).join("");',
   "  fs.writeFileSync(report, `<testsuites><testsuite name=\"e2e\" tests=\"${cases.length}\" failures=\"${count(\"failure\")}\" errors=\"0\" skipped=\"${count(\"skipped\")}\">${body}</testsuite></testsuites>`);",
+  '  const shotFiles = (process.env.SF_BROWSER_SCREENSHOT_FILES ?? "").split(",").filter(Boolean);',
   "  if (!config.skip_records) {",
   "    cases.filter(item => !item.kind).forEach((item, index) => {",
   "      for (const viewport of viewports) {",
-  "        const axe = !config.no_axe && axeViewports.includes(viewport);",
-  "        const shot = `screenshots/${index}-${viewport}.png`;",
-  '        fs.writeFileSync(path.join(artifacts, shot), "png");',
+  "        const skipped = Boolean(config.no_javascript) && axeViewports.includes(viewport);",
+  "        const axe = !config.no_axe && !skipped && axeViewports.includes(viewport);",
+  "        const takes = shotFiles.length > 0 ? shotFiles.includes(config.file) && axeViewports.includes(viewport) : index === 0;",
+  "        const shot = takes ? `screenshots/${index}-${viewport}.png` : null;",
+  '        if (shot) fs.writeFileSync(path.join(artifacts, shot), "png");',
   '        fs.writeFileSync(path.join(artifacts, "axe", `${index}-${viewport}.json`), JSON.stringify({',
   '          schema_version: 1, test: item.name, file: config.file, viewport,',
   '          url: "http://127.0.0.1:4173/", overflow: (config.overflow ?? []).includes(viewport), axe,',
+  "          ...(config.no_javascript ? { javascript: false } : {}),",
+  '          ...(skipped ? { axe_skipped: config.axe_skipped ?? "javascript_disabled" } : {}),',
   "          violations: (axe ? config.violations ?? [] : [])",
   "            .filter(v => !v.viewports || v.viewports.includes(viewport))",
   '            .map(v => ({ id: v.id, impact: v.impact, help: `Ayuda ${v.id}`, nodes: ["#app"] })),',
