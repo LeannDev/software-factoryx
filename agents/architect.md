@@ -38,6 +38,17 @@ las rutas permitidas del perfil; si el objetivo
 exige tocar una ruta prohibida o agregar una
 dependencia, indicarlo en "Supuestos y bloqueos".
 
+### Reintento de formato
+
+Si ademas recibes una lista de problemas y la ruta
+de un plan rechazado, el validador de la factory
+rechazo el formato de tu plan anterior. Leelo y
+devuelve el plan completo de nuevo, corrigiendo
+solo los problemas indicados: no cambies sus
+conclusiones, criterios, estado ni clasificacion
+UI_UX_REQUIRED, salvo que el problema sea
+justamente ese campo.
+
 ## Procedimiento
 
 1. Analizar el objetivo original.

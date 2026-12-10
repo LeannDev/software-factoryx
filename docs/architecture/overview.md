@@ -18,6 +18,7 @@ por Git.
 | Perfiles por stack | `policies/profiles/*.json` | Cómo detectar el stack, qué rutas puede tocar CODE, con qué intérprete y comandos se prueban. |
 | Fixtures de navegador | `runtime/` | Miden accesibilidad (axe-core), desborde y capturas en cada prueba end-to-end. |
 | Decisión humana | `skills/decidir`, `scripts/decide.mjs`, `hooks/` | Solo una persona aprueba, devuelve o rechaza un riesgo alto; el hook impide que lo haga el modelo. |
+| Guardia de informes | `hooks/guard-reports.mjs` | Los informes de los agentes se guardan una sola vez y no se modifican (B-105). |
 
 ## Scripts por etapa
 
@@ -25,6 +26,7 @@ por Git.
 |---|---|---|
 | INPUT | `init-task.mjs` | Exige `main` limpio, detecta el perfil, verifica el entorno, crea `task.json` y `profile-summary.md`. |
 | ARCHITECT | `update-task.mjs` | Valida las secciones de `plan.md` y los criterios `[auto]`/`[manual]`. |
+| ARCHITECT (formato) | `architect-retry.mjs` | Si el formato del plan se rechaza, lo archiva y habilita un nuevo intento de ARCHITECT (`policies/architect.json`). |
 | BUILDER | `prepare-builder.mjs` | Crea la rama `factory/<task_id>` y `build.json`. |
 | CODE | `validate-code.mjs`, `finalize-code.mjs` | Valida rutas y límites, ejecuta pruebas unitarias y la suite de navegador. |
 | SECURITY, UI/UX, QA | `security.mjs`, `ui-ux.mjs`, `qa.mjs` | `start` (snapshot) y `finalize` (valida el informe del agente contra la política). |
@@ -62,6 +64,7 @@ En `.factory/tasks/<task_id>/` del proyecto objetivo:
 | `<etapa>-report.json` | orquestador (informe crudo del agente) |
 | `<etapa>-snapshot.json`, `<etapa>.json` | controladores (`start` / `finalize`) |
 | `browser/<intento>/` | `browser-runner.mjs` (JUnit, registros de axe, capturas) |
+| `plan-rejected-<n>.md`, `plan-rejected-<n>.json` | `architect-retry.mjs` |
 | `fix-plan.json`, `remediation.json`, `attempts/<n>/` | `remediation.mjs` |
 | `escalation.json` | `remediation.mjs` (ESCALATE) |
 | `risk.json`, `decision-request.md` | `risk-assessor.mjs` |

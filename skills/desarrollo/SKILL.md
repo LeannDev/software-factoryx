@@ -110,10 +110,13 @@ por Architect en:
 
    .factory/tasks/<task_id>/plan.md
 
-Utilizar la herramienta Write.
+Utilizar la herramienta Write, una sola vez.
 
 No alterar las conclusiones del agente.
 No convertir un resultado BLOCKED en READY.
+No corregir el formato del plan: ni encabezados,
+ni criterios, ni etiquetas. Un hook bloquea las
+ediciones y la sobrescritura de plan.md.
 
 ### Evaluacion
 
@@ -125,9 +128,39 @@ Si Architect devuelve BLOCKED, ejecutar:
 
    node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" ARCHITECT blocked
 
+### Reintento de formato
+
+Si update-task.mjs rechaza plan.md por su formato
+(seccion faltante o duplicada, UI_UX_REQUIRED,
+estado, criterios sin clasificar o duplicados),
+no corregirlo. Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/architect-retry.mjs" "<task_id>"
+
+El script archiva el plan rechazado como
+plan-rejected-<n>.md y devuelve problems.
+
+Si tiene exito, volver a invocar a
+software-factory:architect con el mismo contexto
+de la delegacion, mas:
+
+- La lista problems devuelta, literal.
+- La ruta absoluta del plan rechazado.
+- La indicacion de devolver el plan completo
+  corregido solo en su formato, sin cambiar sus
+  conclusiones.
+
+Guardar el nuevo plan en plan.md con Write y
+repetir la Evaluacion.
+
+Si architect-retry.mjs falla (reintentos agotados
+segun policies/architect.json), el script ya
+registra ARCHITECT failed: informar el error y
+detener el flujo.
+
 Si Architect falla, devuelve una respuesta invalida
-o no es posible persistir o validar el plan, intentar
-registrar:
+o no es posible persistir o validar el plan fuera
+del caso anterior, intentar registrar:
 
    node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" ARCHITECT failed
 
@@ -1148,6 +1181,11 @@ Informar:
 - No modificar directamente fix-plan.json ni
   last-correction.diff.
 - No sobrescribir informes archivados.
+- No modificar los informes de los agentes
+  (plan.md, <etapa>-report.json) despues de
+  guardarlos: ni con Edit, ni con Write, ni desde
+  Bash. Si un validador los rechaza, seguir el
+  procedimiento de la etapa; nunca corregirlos.
 - No continuar ante errores de integridad.
 
 Finalizar despues de MAIN, al quedar la tarea

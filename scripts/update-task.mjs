@@ -12,13 +12,7 @@ import {
   readJson,
   taskDirectory
 } from "./lib/common.mjs";
-import {
-  findSectionProblem,
-  parseAcceptanceCriteria,
-  parseSections,
-  readPlanStatus,
-  readUiUxFlag
-} from "./lib/plan.mjs";
+import { validatePlan } from "./lib/plan.mjs";
 import {
   REMEDIABLE_STAGES,
   STAGE_RESULT,
@@ -182,39 +176,17 @@ try {
       throw new Error("No existe plan.md.");
     }
 
-    const sections = parseSections(
-      fs.readFileSync(planFile, "utf8")
-    );
-
-    const sectionProblem = findSectionProblem(sections);
-
-    if (sectionProblem) {
-      throw new Error(sectionProblem);
-    }
-
-    if (readUiUxFlag(sections) === null) {
-      throw new Error(
-        "Clasificacion UI_UX_REQUIRED invalida."
-      );
-    }
-
-    const planStatus = readPlanStatus(sections);
-
     const expected = newStatus === "blocked"
       ? "BLOCKED"
       : "READY";
 
-    if (planStatus !== expected) {
-      throw new Error("El estado del plan no coincide.");
-    }
+    const problems = validatePlan(
+      fs.readFileSync(planFile, "utf8"),
+      expected
+    );
 
-    // Un plan READY debe clasificar cada criterio en [auto] o [manual].
-    if (expected === "READY") {
-      const { problems } = parseAcceptanceCriteria(sections);
-
-      if (problems.length > 0) {
-        throw new Error(problems[0]);
-      }
+    if (problems.length > 0) {
+      throw new Error(problems[0]);
     }
   }
 

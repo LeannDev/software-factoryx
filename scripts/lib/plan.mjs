@@ -178,10 +178,11 @@ export function readUiUxFlag(sections) {
 
 // Formato esperado: "- [auto] CA1: texto" o "- [manual] CA2: texto".
 // Se toleran "*", "+" o numeracion como marcador, mayusculas en la
-// etiqueta, enfasis alrededor del identificador y "-" o "." como
-// separador.
+// etiqueta, enfasis alrededor del identificador, "-" o "." como
+// separador y una etiqueta entre parentesis antes del separador
+// ("CA7 (E2E): texto"), que se conserva al principio del texto.
 const CRITERION_PATTERN =
-  /^\[(auto|manual)\]\s*[*_`]*(CA-?\d+)[*_`]*\s*[:.\-–—]\s*(.+)$/i;
+  /^\[(auto|manual)\]\s*[*_`]*(CA-?\d+)[*_`]*(?:\s*\(([^()]+)\))?\s*[:.\-–—]\s*(.+)$/i;
 
 /**
  * Lee los criterios de la seccion "Criterios de aceptacion".
@@ -230,7 +231,9 @@ export function parseAcceptanceCriteria(sections) {
     criteria.push({
       id,
       type: /** @type {"auto" | "manual"} */ (match[1].toLowerCase()),
-      text: match[3].trim()
+      text: match[3]
+        ? `(${match[3].trim()}) ${match[4].trim()}`
+        : match[4].trim()
     });
   }
 
@@ -244,4 +247,39 @@ export function parseAcceptanceCriteria(sections) {
   }
 
   return { criteria, problems };
+}
+
+/**
+ * Valida un plan para cerrar ARCHITECT con el estado esperado.
+ * Devuelve todos los problemas encontrados, en orden fijo.
+ *
+ * @param {string} plan
+ * @param {"READY" | "BLOCKED"} expected
+ * @returns {string[]}
+ */
+export function validatePlan(plan, expected) {
+  const sections = parseSections(plan);
+  /** @type {string[]} */
+  const problems = [];
+
+  const sectionProblem = findSectionProblem(sections);
+
+  if (sectionProblem) {
+    problems.push(sectionProblem);
+  }
+
+  if (readUiUxFlag(sections) === null) {
+    problems.push("Clasificacion UI_UX_REQUIRED invalida.");
+  }
+
+  if (readPlanStatus(sections) !== expected) {
+    problems.push("El estado del plan no coincide.");
+  }
+
+  // Un plan READY debe clasificar cada criterio en [auto] o [manual].
+  if (expected === "READY") {
+    problems.push(...parseAcceptanceCriteria(sections).problems);
+  }
+
+  return problems;
 }

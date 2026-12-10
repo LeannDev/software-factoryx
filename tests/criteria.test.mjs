@@ -56,6 +56,24 @@ test("parseAcceptanceCriteria: tolera variaciones de formato", () => {
   );
 });
 
+test("parseAcceptanceCriteria: acepta una etiqueta entre parentesis antes del separador", () => {
+  const { criteria, problems } = criteriaOf([
+    "- [auto] CA1 (E2E): con Preferencias aceptada, crea la cookie.",
+    "- [auto] **CA2** (unitaria) - devuelve null.",
+    "- [manual] CA3: (E2E) sin destello."
+  ]);
+
+  assert.deepEqual(problems, []);
+  assert.deepEqual(
+    criteria.map(item => [item.id, item.type, item.text]),
+    [
+      ["CA1", "auto", "(E2E) con Preferencias aceptada, crea la cookie."],
+      ["CA2", "auto", "(unitaria) devuelve null."],
+      ["CA3", "manual", "(E2E) sin destello."]
+    ]
+  );
+});
+
 test("parseAcceptanceCriteria: informa criterios sin clasificar y duplicados", () => {
   assert.deepEqual(
     criteriaOf(["- [auto] CA1: uno", "- CA2: sin etiqueta"]).problems,
