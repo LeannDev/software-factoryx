@@ -13,13 +13,16 @@ import path from "node:path";
 import {
   sha256,
   createSnapshot,
+  git,
   normalizeReviewedFiles
 } from "./lib/integrity.mjs";
 import {
   REMEDIABLE_STAGES,
   STAGE_FILES,
   STAGE_RESULT,
+  OUT_OF_SCOPE_REASON,
   attemptCount,
+  conflictsOutsideScope,
   isTechnicalReason,
   isValidRemediationPolicy,
   problemSignature
@@ -470,6 +473,25 @@ try {
 
   reasons.push(...assessment.reasons);
 
+  // B-106: CODE declaro que un fallo choca con un archivo que la
+  // correccion no le deja tocar. Reintentar no lo resuelve: decide
+  // una persona, que puede autorizar el archivo con DEVOLVER --permitir.
+  const outOfScopeFiles = conflictsOutsideScope({
+    planConflicts: code.report?.plan_conflicts ?? [],
+    failures: assessment.test_failures,
+    changedFiles,
+    existsAtBase: file => {
+      try {
+        git(["cat-file", "-e", `${task.base_commit}:${file}`], root);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  });
+
+  reasons.push(...outOfScopeFiles.map(file => OUT_OF_SCOPE_REASON + file));
+
   // Falta de progreso: un problema que ya motivo una correccion
   // anterior reaparece. Reintentar no lo va a resolver.
   const signatures = [...new Set(signaturesOf(sourceStage, assessment))];
@@ -525,6 +547,7 @@ try {
       created_at: new Date().toISOString(),
       fingerprint: current.fingerprint,
       reasons: uniqueReasons,
+      out_of_scope_files: outOfScopeFiles,
       findings: assessment.findings,
       unmet_criteria: assessment.unmet_criteria,
       test_failures: limitFeedback(
@@ -541,6 +564,7 @@ try {
       retries_used: existing.retries_used,
       max_retries: policy.max_retries,
       reasons: uniqueReasons,
+      out_of_scope_files: outOfScopeFiles,
       escalation_file: escalationFile
     });
 

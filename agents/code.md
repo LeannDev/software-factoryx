@@ -274,6 +274,14 @@ persona que decide: seguirlas con prioridad sobre
 el plan original. En ese caso allow_new_files
 permite crear archivos nuevos dentro de las
 rutas permitidas del perfil (profile-summary.md).
+Si human_permitted_files no esta vacio, son
+archivos existentes que la persona autorizo a
+modificar aunque la tarea no los tocara (por
+ejemplo, una prueba previa que sus indicaciones
+vuelven obsoleta). Ya estan en allowed_files:
+cambiarlos solo en lo que pidan las indicaciones,
+sin debilitar lo que verifican, y explicarlo en
+deviations.
 
 En este modo:
 
@@ -353,7 +361,10 @@ No modificar los informes de otras etapas.
 No cambiar la severidad de los hallazgos.
 
 Si una correccion requiere cambios fuera de los
-archivos autorizados, devolver BLOCKED.
+archivos autorizados, devolver BLOCKED, o declarar
+el conflicto en plan_conflicts nombrando la ruta
+del archivo: el flujo lo escala a una persona, que
+puede autorizarlo (B-106).
 
 Conservar el formato JSON de salida habitual.
 

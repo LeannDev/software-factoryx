@@ -33,7 +33,7 @@ por Git.
 | REVIEWER | `reviewer.mjs` | Ejecuta Codex y normaliza su informe. |
 | Autocorrección | `remediation.mjs` | Decide RETRY, ESCALATE o STOP; archiva el intento y escribe `fix-plan.json`. |
 | RISK_ASSESSOR | `risk-assessor.mjs` | Clasifica el riesgo con `policies/risk.json`. |
-| Decisión | `decide.mjs` | APROBAR, DEVOLVER o RECHAZAR (solo una persona). |
+| Decisión | `decide.mjs` | APROBAR, DEVOLVER (con `--permitir <ruta>` para archivos existentes) o RECHAZAR (solo una persona). |
 | MAIN | `main.mjs` | Commit con trailer `Software-Factory-Task` y `merge --ff-only`. |
 
 ## Bibliotecas (`scripts/lib/`)

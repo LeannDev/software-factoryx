@@ -16,7 +16,8 @@ $ARGUMENTS
 Orquestar el flujo completo de la Software Factory coordinando la ejecución secuencial de sus etapas.
 
 - **Orden estricto:** Ejecuta cada etapa solo después de completar la anterior.
-- **Validación de entrada:** Verifica que existan y sean válidos todos los insumos requeridos antes de iniciar una etapa. Si falta alguno, detén el avance y solicítalo o reporta el bloqueo.
+- **Validación de entrada:** Verifica que existan y sean válidos todos los insumos requeridos antes de iniciar una etapa. Si falta alguno, detén el avance y reporta el bloqueo (solo el objetivo vacío de INPUT se le pide a la persona).
+- **Sin consultas a la persona:** La persona interviene solo en la decisión de RISK_ASSESSOR (decide.mjs). Ante un conflicto, una duda o un resultado inesperado, sigue lo que decidan los controladores; nunca le preguntes cómo seguir.
 - **Control de salida:** Valida que el resultado de la etapa cumpla los criterios esperados antes de pasarlo como entrada a la siguiente.
 
 ## Flujo general
@@ -549,6 +550,12 @@ Si la decision es RETRY:
 - Conservar el numero de intento.
 - Conservar la ruta de fix-plan.json.
 - Continuar a Correccion.
+
+Aunque code-report.json declare plan_conflicts o
+el fallo parezca imposible de corregir, no
+consultar a la persona: remediation.mjs ya los
+evaluo (B-106). Si CODE no puede resolverlo, la
+siguiente autorizacion escala a RISK_ASSESSOR.
 
 ### Correccion
 
@@ -1209,6 +1216,12 @@ Informar:
   Bash. Si un validador los rechaza, seguir el
   procedimiento de la etapa; nunca corregirlos.
 - No continuar ante errores de integridad.
+- No preguntar a la persona ni pedirle que
+  elija como seguir (ni con AskUserQuestion ni
+  en texto), salvo el objetivo vacio de INPUT.
+  La unica intervencion humana es la decision
+  de RISK_ASSESSOR. Si ningun controlador cubre
+  la situacion, informar y detener el flujo.
 
 Finalizar despues de MAIN, al quedar la tarea
 esperando una decision humana, o al detectar

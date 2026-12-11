@@ -1,6 +1,7 @@
 // Decision humana sobre una tarea de riesgo alto (F6).
 //
 // Uso: decide.mjs <task_id> <APROBAR|DEVOLVER|RECHAZAR> "<motivo o indicaciones>"
+//      decide.mjs <task_id> DEVOLVER [--permitir <ruta>]... "<indicaciones>"
 //
 // Solo una persona debe ejecutarlo. El orquestador tiene prohibido
 // invocarlo y el hook del plugin lo bloquea desde la herramienta Bash.
@@ -9,6 +10,9 @@
 //     la implementacion completo todas las auditorias (risk.approvable).
 //   DEVOLVER: vuelve a CODE/running con las indicaciones en fix-plan.json.
 //     No consume el presupuesto automatico; limite max_human_returns.
+//     --permitir autoriza a CODE a modificar un archivo existente que la
+//     tarea no toco (por ejemplo, una prueba previa que las indicaciones
+//     vuelven obsoleta, B-106). Sigue sujeto a las rutas del perfil.
 //   RECHAZAR: RISK_ASSESSOR/rejected. La tarea termina.
 
 import fs from "node:fs";
@@ -20,7 +24,7 @@ import {
   OPTIONAL_FINDINGS_CONSTRAINT,
   buildCorrectionContext
 } from "./lib/correction-context.mjs";
-import { loadTaskProfile } from "./lib/profile.mjs";
+import { allowedPathMatcher, loadTaskProfile } from "./lib/profile.mjs";
 import {
   REMEDIABLE_STAGES,
   STAGE_FILES,
@@ -46,8 +50,76 @@ import {
   writeJson
 } from "./lib/common.mjs";
 
+const PERMIT_OPTION = "--permitir";
+const MAX_PERMITTED_FILES = 20;
+
 const [taskId, word, ...rest] = process.argv.slice(2);
+
+// Las opciones van antes de las indicaciones: el texto libre puede
+// contener cualquier cosa.
+const permitted = [];
+let optionError = null;
+
+while (rest.length > 0 && String(rest[0]).startsWith(PERMIT_OPTION)) {
+  const token = String(rest.shift());
+
+  if (token === PERMIT_OPTION) {
+    if (rest.length === 0) {
+      optionError = `Falta la ruta despues de ${PERMIT_OPTION}.`;
+      break;
+    }
+
+    permitted.push(String(rest.shift()));
+  } else if (token.startsWith(`${PERMIT_OPTION}=`)) {
+    permitted.push(token.slice(PERMIT_OPTION.length + 1));
+  } else {
+    optionError = `Opcion desconocida: ${token}`;
+    break;
+  }
+}
+
 const text = rest.join(" ").trim();
+
+/**
+ * Problema de una ruta autorizada con --permitir, o null.
+ *
+ * @param {string} root
+ * @param {any} task
+ * @param {(file: string) => boolean} isAllowedPath
+ * @param {string} file
+ * @returns {string | null}
+ */
+function permittedFileProblem(root, task, isAllowedPath, file) {
+  if (
+    file.length === 0 ||
+    file.includes("\\") ||
+    path.posix.isAbsolute(file) ||
+    path.posix.normalize(file) !== file ||
+    file.startsWith("./") ||
+    file.split("/").includes("..")
+  ) {
+    return `Ruta invalida en ${PERMIT_OPTION}: ${file}`;
+  }
+
+  if (!isAllowedPath(file)) {
+    return `${PERMIT_OPTION}: el perfil no permite modificar ${file}.`;
+  }
+
+  let entry = "";
+
+  try {
+    entry = git(["ls-tree", "--full-tree", task.base_commit, "--", file], root);
+  } catch {
+    entry = "";
+  }
+
+  if (!/^100644 blob [0-9a-f]+\t/.test(entry)) {
+    return `${PERMIT_OPTION}: ${file} no es un archivo regular del commit base ` +
+      "(los archivos nuevos ya estan permitidos en DEVOLVER).";
+  }
+
+  return null;
+}
 
 function gitUser(root) {
   try {
@@ -65,6 +137,18 @@ try {
   assert(
     decision,
     "Uso: decide.mjs <task_id> <APROBAR|DEVOLVER|RECHAZAR> \"<motivo>\""
+  );
+
+  assert(optionError === null, optionError ?? "");
+
+  assert(
+    permitted.length === 0 || decision === "RETURN",
+    `${PERMIT_OPTION} solo se usa con DEVOLVER.`
+  );
+
+  assert(
+    permitted.length <= MAX_PERMITTED_FILES,
+    `Demasiadas rutas en ${PERMIT_OPTION} (maximo ${MAX_PERMITTED_FILES}).`
   );
 
   assert(text.length > 0, "Falta el motivo o las indicaciones.");
@@ -105,6 +189,18 @@ try {
     );
   }
 
+  // Rutas autorizadas por la persona: se validan antes de escribir nada.
+  const permittedFiles = [...new Set(permitted)].sort();
+
+  if (permittedFiles.length > 0) {
+    const isAllowedPath = allowedPathMatcher(loadTaskProfile(root, task));
+
+    for (const file of permittedFiles) {
+      const problem = permittedFileProblem(root, task, isAllowedPath, file);
+      assert(problem === null, problem ?? "");
+    }
+  }
+
   const decisionFile = path.join(taskDir, "decision.json");
 
   const record = {
@@ -115,7 +211,8 @@ try {
     reason: text,
     decided_at: new Date().toISOString(),
     decided_by: gitUser(root),
-    fingerprint: current.fingerprint
+    fingerprint: current.fingerprint,
+    ...(permittedFiles.length > 0 ? { permitted_files: permittedFiles } : {})
   };
 
   if (decision !== "RETURN") {
@@ -223,7 +320,9 @@ try {
     }
 
     const nextAttempt = attempt + 1;
-    const allowedFiles = current.files.map(item => item.file).sort();
+    const allowedFiles = [
+      ...new Set([...current.files.map(item => item.file), ...permittedFiles])
+    ].sort();
 
     writeJson(path.join(taskDir, "fix-plan.json"), {
       schema_version: 2,
@@ -235,6 +334,7 @@ try {
       original_plan: "plan.md",
       human_instructions: text,
       allowed_files: allowedFiles,
+      human_permitted_files: permittedFiles,
       allow_new_test_files: true,
       allow_new_files: true,
       findings: risk.escalation?.findings ?? [],
@@ -244,6 +344,13 @@ try {
       constraints: [
         "Seguir las indicaciones de human_instructions: las escribio la persona que decide.",
         "Respetar el plan original salvo donde las indicaciones lo cambien.",
+        ...(permittedFiles.length > 0
+          ? [
+              "human_permitted_files son archivos existentes que la persona autorizo " +
+              "modificar (incluidas pruebas previas): cambiarlos solo en lo que pidan " +
+              "las indicaciones y explicarlo en deviations."
+            ]
+          : []),
         "Se pueden crear archivos nuevos dentro de las rutas permitidas por el perfil (profile-summary.md).",
         "No ampliar el alcance mas alla de las indicaciones.",
         "No eliminar, omitir ni debilitar pruebas para que pasen.",

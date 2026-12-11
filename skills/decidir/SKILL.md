@@ -46,6 +46,18 @@ bloquea ese comando desde la herramienta Bash.
    ! node "${CLAUDE_PLUGIN_ROOT}/scripts/decide.mjs" <task_id> DEVOLVER "<indicaciones>"
    ! node "${CLAUDE_PLUGIN_ROOT}/scripts/decide.mjs" <task_id> RECHAZAR "<motivo>"
 
+   Si las indicaciones de DEVOLVER requieren
+   modificar archivos existentes que la tarea no
+   toco (por ejemplo, una prueba previa que las
+   indicaciones vuelven obsoleta), la persona los
+   autoriza con --permitir, antes del texto:
+
+   ! node "${CLAUDE_PLUGIN_ROOT}/scripts/decide.mjs" <task_id> DEVOLVER --permitir <ruta> "<indicaciones>"
+
+   Si decision-request.md lista archivos que CODE
+   no puede modificar, mostrar ese comando con
+   esas rutas.
+
    Escribir la ruta absoluta del plugin, no la
    variable.
 

@@ -198,10 +198,23 @@ function buildRequest(risk, task) {
     );
   }
 
+  const outOfScope = risk.escalation?.out_of_scope_files ?? [];
+  const permit = (outOfScope.length > 0 ? outOfScope : ["<ruta>"])
+    .map((/** @type {string} */ file) => `--permitir ${file}`)
+    .join(" ");
+
   lines.push(
     "Devolver a CODE con indicaciones:",
     "",
     `    node "${decide}" ${taskId} DEVOLVER "<indicaciones para CODE>"`,
+    "",
+    outOfScope.length > 0
+      ? "CODE no puede modificar estos archivos existentes y un fallo depende de ellos: " +
+        outOfScope.join(", ") + ". Si las indicaciones lo requieren, autorizarlos:"
+      : "Si las indicaciones requieren modificar archivos existentes que la tarea no toco " +
+        "(por ejemplo, una prueba previa), autorizarlos con --permitir:",
+    "",
+    `    node "${decide}" ${taskId} DEVOLVER ${permit} "<indicaciones para CODE>"`,
     "",
     "Rechazar la tarea:",
     "",
@@ -435,7 +448,10 @@ try {
       reasons: escalation.reasons,
       findings: escalation.findings,
       unmet_criteria: escalation.unmet_criteria,
-      test_failures: escalation.test_failures
+      test_failures: escalation.test_failures,
+      out_of_scope_files: Array.isArray(escalation.out_of_scope_files)
+        ? escalation.out_of_scope_files
+        : []
     },
     pending_manual_verification: pendingManual,
     plan_conflicts: planConflicts,

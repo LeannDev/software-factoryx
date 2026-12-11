@@ -220,6 +220,9 @@ La factory avanza sola; la persona decide solo lo que tiene riesgo alto.
 6. Solo una persona aprueba, devuelve o rechaza. Ningún script ni agente
    puede hacerlo por ella; `DEVOLVER` no consume el presupuesto
    automático.
+8. Lo que la persona decide tiene que poder cumplirse: si sus indicaciones
+   exigen tocar un archivo existente que la tarea no modificó, lo autoriza
+   con `DEVOLVER --permitir` (B-106).
 7. Riesgo bajo integra sin intervención.
 
 ### Por qué
@@ -234,6 +237,8 @@ que aprueba sola el riesgo alto no es segura.
 - ¿Un bloqueo nuevo es corregible, escalable o técnico? ¿Está clasificado
   en el adaptador de `remediation.mjs`?
 - ¿Puede generar correcciones que no convergen?
+- ¿Un reintento puede resolver el problema con los archivos que autoriza?
+  Si no, tiene que escalar.
 - ¿Algún camino permite que un modelo apruebe un riesgo alto?
 
 ### Dónde se cumple hoy
@@ -249,6 +254,8 @@ que aprueba sola el riesgo alto no es segura.
   script.
 - Un `timeout` de la suite de navegador no es corregible por CODE y
   escala, aunque a veces lo cause el código de la tarea.
+- Que el orquestador no le pregunte a la persona fuera de RISK_ASSESSOR
+  es una regla de la skill, no un control determinista (ver B-106).
 
 ## 5. Se integra exactamente lo que se verificó
 
