@@ -26,6 +26,7 @@ import {
   mobileRuleSeverities
 } from "./lib/interface.mjs";
 import { parseSections, readUiUxFlag } from "./lib/plan.mjs";
+import { verifyBrainContext } from "./lib/brain.mjs";
 
 const [action, taskId] = process.argv.slice(2);
 
@@ -71,6 +72,11 @@ try {
     task.status === "running"
   ) {
     started = true;
+  }
+
+  if (action === "finalize") {
+    // El contexto del brain de UI/UX no cambio desde INPUT (F7, D5).
+    verifyBrainContext(taskDir, task, "ui-ux");
   }
 
   const code = readJson(

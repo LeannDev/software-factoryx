@@ -13,6 +13,7 @@ import {
   taskDirectory
 } from "./lib/common.mjs";
 import { validatePlan } from "./lib/plan.mjs";
+import { verifyBrainContext } from "./lib/brain.mjs";
 import {
   REMEDIABLE_STAGES,
   STAGE_RESULT,
@@ -187,6 +188,11 @@ try {
 
     if (problems.length > 0) {
       throw new Error(problems[0]);
+    }
+
+    if (newStage === "ARCHITECT") {
+      // El contexto del brain de ARCHITECT no cambio desde INPUT (F7, D5).
+      verifyBrainContext(taskDir, task, "architect");
     }
   }
 

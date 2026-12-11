@@ -1,6 +1,28 @@
 # Diseño de F7: Brain, capa 1 (archivos Markdown versionados)
 
-Estado: aprobado con las recomendaciones (D1 a D6). F7a en curso.
+Estado: aprobado con las recomendaciones (D1 a D6). F7a implementada;
+F7b pendiente.
+
+## Diferencias con la propuesta, decididas al implementar (F7a)
+
+- **Claves desconocidas (cambia D1).** Una clave que no es `audiencia`,
+  `origen` ni `prioridad` (por ejemplo `tags`, `aliases` o `created`, que
+  agrega Obsidian) se descarta con su valor y se informa en
+  `unknown_keys` y en los avisos; el archivo se usa igual. Un valor
+  inválido en una de las tres claves sigue invalidando el archivo.
+- **Front matter en bloque.** Además de listas en línea, se aceptan las
+  listas en bloque (`- valor`), que es como Obsidian escribe las
+  propiedades.
+- **El tope de bytes cuenta el archivo completo** (con front matter), no
+  el texto renderizado: es el tamaño del blob en Git, conocido antes de
+  leerlo.
+- **`inbox.max_entries_per_task` no está en `policies/brain.json`
+  todavía**: se agrega con F7b.
+- **El guardia de informes también protege `brain/<agente>.md`** de la
+  tarea (Write y Edit), además de la verificación del sha256 al cerrar
+  cada etapa.
+- **`max_bytes_per_agent` tiene que ser mayor o igual que
+  `max_file_bytes`**, para que cualquier archivo válido pueda entrar.
 
 ## Problema
 
@@ -91,7 +113,8 @@ prioridad: 10
 | `origen` | `persona` o `factory` | `persona` |
 | `prioridad` | entero de 0 a 999; menor se incluye primero | `100` |
 
-Un archivo sin front matter vale para todos los agentes (ver D1).
+Un archivo sin front matter vale para todos los agentes, y las claves
+desconocidas se descartan con aviso (ver D1).
 
 ## 2. Lectura (`scripts/lib/brain.mjs`, `init-task.mjs`)
 
@@ -301,6 +324,9 @@ Aprobadas con la propuesta de cada una.
   front matter inválido (clave desconocida, valor fuera de rango), se
   ignora, se registra en `ignored` y se avisa; no bloquea la tarea.
   Alternativa: rechazar la tarea hasta que se corrija.
+  *Ajustada al implementar*: las claves desconocidas se descartan con
+  aviso en lugar de invalidar el archivo (ver "Diferencias con la
+  propuesta").
 - **D2. ¿Recortar o rechazar un archivo que supera `max_file_bytes`?**
   Propuesta: ignorarlo y registrarlo (`too_large`); recortar un archivo a
   la mitad puede cambiar su sentido.

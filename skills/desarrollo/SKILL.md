@@ -67,8 +67,16 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
    con un factory.config.json versionado. No instalar
    dependencias ni crear factory.config.json por tu
    cuenta: informarlo al usuario.
-7. Conservar el task_id, task_file y
-   profile_summary_file devueltos.
+7. Conservar el task_id, task_file,
+   profile_summary_file, brain_files y warnings
+   devueltos. brain_files tiene la ruta del brain
+   de cada agente (architect, code, security, ui-ux,
+   qa): pasar a cada uno solo la suya (siempre es
+   .factory/tasks/<task_id>/brain/<agente>.md).
+   REVIEWER no
+   recibe el brain. No modificar los archivos de
+   brain/: un hook lo bloquea y cada etapa verifica
+   su sha256.
 8. Continuar automaticamente a ARCHITECT.
 
 ## Etapa 2 - ARCHITECT
@@ -92,6 +100,8 @@ Proporcionarle:
 - Identificador de tarea.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.architect (brain/architect.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de policies/ui-ux.json (reglas de diseno movil
   en mobile_design).
 - Directorio raiz del proyecto.
@@ -264,6 +274,8 @@ Proporcionarle:
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.code (brain/code.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Rama asignada.
@@ -399,6 +411,8 @@ Proporcionarle:
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.security (brain/security.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Ruta absoluta de code.json.
@@ -549,6 +563,8 @@ Proporcionar:
 - Rama de trabajo.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.code (brain/code.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Ruta absoluta de fix-plan.json.
@@ -694,6 +710,8 @@ Proporcionarle:
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.ui-ux (brain/ui-ux.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de code.json.
 - Ruta absoluta de security.json.
@@ -823,6 +841,8 @@ Proporcionarle:
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.qa (brain/qa.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de code.json.
 - Ruta absoluta de security.json.
@@ -1080,6 +1100,8 @@ Informar:
 - Resultado del control de integridad.
 - Archivos de informes generados.
 - Advertencias y limitaciones.
+- Advertencias del brain (warnings de init-task.mjs):
+  archivos ignorados u omitidos por tamano.
 - Proxima etapa, si corresponde.
 - Resultado de las pruebas ejecutadas en CODE.
 - Cantidad de correcciones automaticas.

@@ -50,7 +50,8 @@ lo que permite el perfil, nunca relajar los controles.
   },
   "env_passthrough": ["DATABASE_URL"],
   "skip_checks": [],
-  "browser": { "enabled": false }
+  "browser": { "enabled": false },
+  "brain": { "dir": "docs/brain" }
 }
 ```
 
@@ -63,9 +64,65 @@ lo que permite el perfil, nunca relajar los controles.
 | `env_passthrough` | Variables del entorno que reciben las pruebas. |
 | `skip_checks` | Chequeos del perfil que no se ejecutan (por ejemplo, `migrations`). Eleva el riesgo. |
 | `browser.enabled` | Habilita la suite de navegador. |
+| `brain.dir` | Directorio del brain del proyecto (por defecto `docs/brain`). |
 
-CODE nunca puede modificar `.factory/`, `factory.config.json`, entornos
-virtuales, `node_modules/` ni archivos de dependencias o lockfiles.
+CODE nunca puede modificar `.factory/`, `factory.config.json`, el brain,
+entornos virtuales, `node_modules/` ni archivos de dependencias o lockfiles.
+
+## Brain del proyecto (opcional)
+
+El brain es la base de conocimiento del proyecto: arquitectura,
+convenciones, decisiones y errores recurrentes. Son archivos Markdown
+versionados en `docs/brain/` (o en `brain.dir`), que se pueden editar con
+cualquier editor, incluido Obsidian. Ver las
+[bases](../bases.md#3-con-contexto-nunca-a-ciegas) y el
+[diseño de F7](../task/pending/F7-brain-capa-1.md).
+
+Estructura sugerida (la factory lee cualquier `.md` del directorio):
+
+```
+docs/brain/
+├── README.md
+├── arquitectura.md
+├── convenciones.md
+├── decisiones/
+├── errores-recurrentes.md
+└── feedback/
+```
+
+Cada archivo puede empezar con un front matter. Sin front matter, el
+archivo vale para todos los agentes:
+
+```markdown
+---
+audiencia: [architect, code]
+origen: persona
+prioridad: 10
+---
+# Convenciones de la API
+```
+
+| Clave | Valores | Por defecto |
+|---|---|---|
+| `audiencia` | `architect`, `code`, `security`, `ui-ux`, `qa`, o `todos`. Lista en línea o en bloque. | `todos` |
+| `origen` | `persona` o `factory` | `persona` |
+| `prioridad` | Entero de 0 a 999; menor se entrega primero. | `100` |
+
+Cómo lo usa la factory:
+
+- Al crear la tarea, lee el brain **del commit base** (lo que no está
+  versionado no cuenta) y arma `brain/<agente>.md` en la tarea, por
+  prioridad y ruta, hasta `max_bytes_per_agent` de `policies/brain.json`.
+  REVIEWER no lo recibe.
+- Las claves que no son una de las tres (por ejemplo `tags`, `aliases` o
+  `created` de Obsidian) se descartan con su valor y se avisa; el archivo
+  se usa igual.
+- Se ignoran, con un aviso, los archivos que no son `.md`, los symlinks,
+  los que superan `max_file_bytes` y los que tienen un valor inválido en
+  una de las tres claves (por ejemplo, `origen: modelo`).
+- Es contexto, no instrucciones: no cambia políticas ni rutas. Si un
+  requisito contradice el brain, CODE lo declara como conflicto y la
+  tarea llega a una persona.
 
 ## Suite de navegador (opcional)
 

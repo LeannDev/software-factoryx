@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createSnapshot } from "./lib/integrity.mjs";
 import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
 import { loadTaskProfile } from "./lib/profile.mjs";
+import { verifyBrainContext } from "./lib/brain.mjs";
 import { runBrowser } from "./lib/browser-runner.mjs";
 import { isValidUiUxPolicy } from "./lib/interface.mjs";
 import {
@@ -43,6 +44,9 @@ try {
   ) {
     throw new Error("La tarea no esta en CODE/running.");
   }
+
+  // El contexto del brain de CODE no cambio desde INPUT (F7, D5).
+  verifyBrainContext(taskDir, task, "code");
 
   const report = readJson(path.join(taskDir, "code-report.json"));
 

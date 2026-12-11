@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { PLUGIN_ROOT } from "./common.mjs";
 import { globMatcher } from "./glob.mjs";
+import { brainDir, isValidBrainDir } from "./brain.mjs";
 
 export const PROFILES_DIR = path.join(PLUGIN_ROOT, "policies", "profiles");
 
@@ -69,7 +70,7 @@ export const RUNTIME_DIR = path.join(PLUGIN_ROOT, "runtime");
 
 const CONFIG_KEYS = [
   "schema_version", "profile", "interpreter", "paths",
-  "env_passthrough", "skip_checks", "browser"
+  "env_passthrough", "skip_checks", "browser", "brain"
 ];
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -452,6 +453,15 @@ export function configProblems(config) {
     "browser invalido: solo admite {\"enabled\": true|false}."
   );
 
+  check(
+    config.brain === undefined || (
+      isPlainObject(config.brain) &&
+      Object.keys(config.brain).every(key => key === "dir") &&
+      isValidBrainDir(config.brain.dir)
+    ),
+    "brain invalido: solo admite {\"dir\": \"<ruta relativa>\"}, fuera de .git/ y .factory/."
+  );
+
   return problems;
 }
 
@@ -697,13 +707,18 @@ export function effectiveProfile(profile, config, interpreter, browsersPath = nu
     );
   }
 
+  const brain = brainDir(config);
+
   return {
     name: profile.name,
     description: profile.description,
+    brain_dir: brain,
     paths: {
       allowed: paths.allowed ?? profile.paths.allowed,
       forbidden: [
         ...FACTORY_FORBIDDEN,
+        // El brain lo escriben la persona y la promocion (F7), nunca CODE.
+        `${brain}/**`,
         ...profile.paths.forbidden,
         // La configuracion de la suite de navegador es del proyecto.
         ...(browser?.forbidden ?? []),

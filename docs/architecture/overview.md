@@ -50,6 +50,7 @@ por Git.
 | `run-tree.mjs` | Ejecuta la suite y, al agotarse el tiempo, termina todo el árbol de procesos. |
 | `interface.mjs` | Política UI/UX y detección de archivos de interfaz. |
 | `remediation.mjs` | Constantes de la autocorrección y firmas de problemas repetidos. |
+| `brain.mjs` | Brain del proyecto (F7a): lectura desde Git, front matter, selección por agente y verificación. |
 | `risk.mjs`, `glob.mjs`, `codex-runner.mjs`, `reviewer-validator.mjs` | Riesgo, patrones glob, ejecución y validación de Codex. |
 
 ## Archivos de una tarea
@@ -58,7 +59,7 @@ En `.factory/tasks/<task_id>/` del proyecto objetivo:
 
 | Archivo | Lo escribe |
 |---|---|
-| `task.json`, `profile-summary.md` | `init-task.mjs` |
+| `task.json`, `profile-summary.md`, `brain/<agente>.md` | `init-task.mjs` |
 | `plan.md` | orquestador (informe de ARCHITECT) |
 | `build.json` | `prepare-builder.mjs` y controladores |
 | `<etapa>-report.json` | orquestador (informe crudo del agente) |

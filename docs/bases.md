@@ -162,13 +162,18 @@ convenciones, decisiones y errores recurrentes.
 - **Quién escribe.** La factory, de forma programática (por ejemplo, al
   cerrar una tarea), y una persona, a modo de *feedback*. Cada entrada deja
   constancia de su origen.
-- **Cómo se consulta.** ARCHITECT y los auditores reciben archivos
-  Markdown.
+- **Cómo se consulta.** ARCHITECT, CODE y los auditores reciben archivos
+  Markdown. REVIEWER no, para mantener su independencia.
 - **Formato abierto.** Markdown plano y legible, para que más adelante se
   pueda usar con herramientas como Obsidian sin migrar el contenido.
 - Las capas siguientes (búsqueda, MCP, memoria persistente) se agregan sin
   romper las bases 1 y 2: lo que llegue a un agente tiene que poder
   reproducirse y quedar registrado en la tarea.
+
+**Estado: parcial.** La capa 1 está diseñada en
+[F7](task/pending/F7-brain-capa-1.md). La lectura (F7a) está
+implementada; la captura de lo que aprende la factory y la promoción
+(F7b) todavía no.
 
 ### Por qué
 
@@ -184,13 +189,14 @@ gasta correcciones en problemas ya resueltos.
 
 ### Dónde se cumple hoy
 
-`init-task.mjs` (`profile-summary.md`), `lib/correction-context.mjs`,
+`init-task.mjs` (`profile-summary.md`, `brain/<agente>.md`),
+`lib/brain.mjs`, `policies/brain.json`, `lib/correction-context.mjs`,
 `remediation.mjs` y `decide.mjs` (`fix-plan.json`), `lib/review-delta.mjs`.
 
 ### Huecos conocidos
 
-- El *brain* no está implementado: lo aprendido en una tarea se pierde al
-  cerrarla.
+- La captura del *brain* (F7b) no está implementada: lo aprendido en una
+  tarea se pierde al cerrarla, salvo que una persona lo escriba.
 - La documentación del proyecto objetivo no se usa como fuente de
   contexto.
 

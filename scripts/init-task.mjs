@@ -12,6 +12,7 @@ import {
   writeJson
 } from "./lib/common.mjs";
 import { prepareProfile, profileSummary } from "./lib/profile.mjs";
+import { prepareBrain } from "./lib/brain.mjs";
 
 try {
   const objective = process.argv.slice(2).join(" ").trim();
@@ -69,6 +70,17 @@ try {
   fs.mkdirSync(path.dirname(taskDir), { recursive: true });
   fs.mkdirSync(taskDir);
 
+  // Brain del proyecto (F7): se lee desde el commit base y queda
+  // registrado con sus sha256 antes de escribir task.json.
+  const brain = prepareBrain({
+    root,
+    commit: baseCommit,
+    dir: profile.effective.brain_dir,
+    taskDir
+  });
+
+  task.brain = brain.record;
+
   const taskFile = path.join(taskDir, "task.json");
 
   writeJson(taskFile, task);
@@ -83,6 +95,8 @@ try {
     success: true,
     task_file: taskFile,
     profile_summary_file: summaryFile,
+    brain_files: brain.files,
+    warnings: brain.warnings,
     task
   });
 

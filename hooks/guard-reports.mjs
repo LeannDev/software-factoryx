@@ -9,6 +9,8 @@
 //   un nuevo intento (remediation.mjs, decide.mjs, architect-retry.mjs)
 //   archivan y eliminan el informe anterior, asi que el Write legitimo
 //   siempre crea el archivo.
+// - Bloquea cualquier escritura con herramientas sobre el contexto del
+//   brain de la tarea (brain/<agente>.md): lo escribe init-task.mjs.
 // - Bloquea los comandos Bash que mencionan un informe dentro de
 //   .factory/ (por el comando o por el directorio de trabajo). Para
 //   leerlos se usa la herramienta Read.
@@ -46,6 +48,22 @@ function isTaskReport(file) {
   );
 }
 
+/**
+ * @param {string} file
+ * @returns {boolean}
+ */
+function isBrainContext(file) {
+  const parts = file.replace(/\\/g, "/").split("/");
+
+  return (
+    parts.length >= 5 &&
+    parts.at(-5) === ".factory" &&
+    parts.at(-4) === "tasks" &&
+    parts.at(-2) === "brain" &&
+    (parts.at(-1) ?? "").endsWith(".md")
+  );
+}
+
 let input;
 
 try {
@@ -73,6 +91,13 @@ if (tool === "Bash") {
   }
 } else {
   const file = String(params.file_path ?? params.notebook_path ?? "");
+
+  if (isBrainContext(file)) {
+    block(
+      "Software Factory: el contexto del brain de la tarea lo escribe " +
+      "init-task.mjs y no se modifica."
+    );
+  }
 
   if (isTaskReport(file)) {
     if (EDIT_TOOLS.has(tool)) {

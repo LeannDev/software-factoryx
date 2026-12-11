@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { verifyBrainContext } from "./lib/brain.mjs";
 import path from "node:path";
 import {
   sha256,
@@ -165,6 +166,9 @@ try {
     );
 
     securityStarted = true;
+
+    // El contexto del brain de SECURITY no cambio desde INPUT (F7, D5).
+    verifyBrainContext(taskDir, task, "security");
 
     assert(
       !fs.existsSync(resultFile),
