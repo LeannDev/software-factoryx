@@ -170,9 +170,9 @@ convenciones, decisiones y errores recurrentes.
   romper las bases 1 y 2: lo que llegue a un agente tiene que poder
   reproducirse y quedar registrado en la tarea.
 
-**Estado: parcial.** La capa 1 ([F7](task/pending/F7-brain-capa-1.md))
-está implementada: lectura (F7a), y captura en la bandeja y promoción por
-la persona (F7b). Faltan sus hitos en una corrida real y las capas
+**Estado: parcial.** La capa 1 ([F7](task/completed/F7-brain-capa-1.md))
+está completa, con sus hitos probados en una corrida real: lectura (F7a),
+y captura en la bandeja y promoción por la persona (F7b). Faltan las capas
 siguientes.
 
 ### Por qué

@@ -36,11 +36,25 @@ Ver [task/pending](../task/pending/).
 
 | Parte | Contenido | Estado | Diseño |
 |---|---|---|---|
-| F7a | Lectura: `docs/brain/` versionado, entregado a cada agente | Implementada | [F7-brain-capa-1.md](../task/pending/F7-brain-capa-1.md) |
-| F7b | Captura en la bandeja y promoción por la persona | Implementada (falta el hito real) | [F7-brain-capa-1.md](../task/pending/F7-brain-capa-1.md) |
+| F7a | Lectura: `docs/brain/` versionado, entregado a cada agente | Completada | [F7-brain-capa-1.md](../task/completed/F7-brain-capa-1.md) |
+| F7b | Captura en la bandeja y promoción por la persona | Completada | [F7-brain-capa-1.md](../task/completed/F7-brain-capa-1.md) |
 
-Las capas siguientes del brain (bases de conocimiento, servidores MCP,
-memoria persistente) se diseñan después de cerrar la capa 1.
+La capa 1 está cerrada: los dos hitos se cumplieron en `factory-lab`
+(sección 11 del diseño). Las capas siguientes del brain (bases de
+conocimiento, servidores MCP, memoria persistente) todavía no están
+diseñadas.
+
+## Mejoras surgidas del laboratorio
+
+- Texto propio al promover una entrada del brain
+  ([005](../task/pending/005-texto-propio-al-promover.md)).
+- Métricas de riesgo de las tareas
+  ([006](../task/pending/006-metricas-de-riesgo.md)).
+- Límite de líneas separado para código y pruebas
+  ([007](../task/pending/007-limite-de-lineas-codigo-y-pruebas.md)),
+  según lo que muestren las métricas.
+- Bugs [B-107](../bugs/open/B-107-oscilacion-entre-correcciones.md) y
+  [B-108](../bugs/open/B-108-vez-veces-en-decision-request.md).
 
 ## Etapa 2: propuesta
 

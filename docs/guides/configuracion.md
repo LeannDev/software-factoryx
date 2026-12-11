@@ -76,7 +76,7 @@ convenciones, decisiones y errores recurrentes. Son archivos Markdown
 versionados en `docs/brain/` (o en `brain.dir`), que se pueden editar con
 cualquier editor, incluido Obsidian. Ver las
 [bases](../bases.md#3-con-contexto-nunca-a-ciegas) y el
-[diseño de F7](../task/pending/F7-brain-capa-1.md).
+[diseño de F7](../task/completed/F7-brain-capa-1.md).
 
 Estructura sugerida (la factory lee cualquier `.md` del directorio):
 

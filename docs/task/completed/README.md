@@ -11,3 +11,4 @@
 | F4 | [Perfiles por stack](F4-perfiles-por-stack.md) | `314ce39` |
 | F5 | [Suite de navegador](F5-navegador.md) | `3da8d78` |
 | 004 | [Repositorio público, CI y licencia](004-repositorio-remoto.md) | - |
+| F7 | [Brain del proyecto, capa 1](F7-brain-capa-1.md) | `56c558e` (F7a), `dcfaed8` (F7b) |

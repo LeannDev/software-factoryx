@@ -1,7 +1,7 @@
 # Diseño de F7: Brain, capa 1 (archivos Markdown versionados)
 
-Estado: aprobado con las recomendaciones (D1 a D6). F7a y F7b
-implementadas. Faltan los dos hitos en una corrida real (sección 10).
+Estado: completada. F7a y F7b implementadas, y los dos hitos cumplidos en
+`factory-lab` (sección 11).
 
 ## Diferencias con la propuesta, decididas al implementar (F7a)
 
@@ -335,6 +335,42 @@ cualquier documento del proyecto.
    bandeja, se promueve y la tarea siguiente la recibe.
 
 Cada parte se cierra con su commit y la suite en verde.
+
+## 11. Hitos en el laboratorio
+
+Corridas reales en `factory-lab` (proyecto Node con suite de navegador), el
+2026-12-11.
+
+**F7a.** Con `docs/brain/convenciones.md` (audiencia architect y code),
+que pide una cabecera `// <archivo>: <propósito>.` en cada JS nuevo de
+`src/`, la tarea `SF-20261211-4c2df604-df5` (reloj del pie) leyó el brain
+desde el commit base. ARCHITECT citó la convención en `plan.md` y CODE la
+aplicó en `src/reloj.js`; ningún otro archivo de `src/` tenía esa
+cabecera.
+
+**F7b.**
+
+- La captura corrió al terminar el flujo en todos los casos: rechazo,
+  espera de decisión e integración.
+- En `SF-20261211-03127762-d3f` (tema en `localStorage`), la persona usó
+  `DEVOLVER --permitir src/index.html` (primer uso real de B-106). La
+  indicación llegó a la bandeja como `decision_return`, con autor
+  `persona` y el texto literal.
+- La persona la promovió a `feedback/textos-consentimiento.md` (architect
+  y code). También promovió una verificación manual a
+  `feedback/interfaz.md` (qa) y descartó las demás.
+- La tarea siguiente, `SF-20261211-b491bd8d-b3f`, recibió cada archivo
+  solo en los agentes de su audiencia. `plan.md` citó la lección, y el
+  texto propuesto la aplicó: presente y efecto real.
+
+Pendientes que surgieron de los hitos:
+
+- [005](../pending/005-texto-propio-al-promover.md), texto propio al
+  promover;
+- [B-107](../../bugs/open/B-107-oscilacion-entre-correcciones.md), la
+  oscilación entre correcciones;
+- [B-108](../../bugs/open/B-108-vez-veces-en-decision-request.md),
+  "vez/veces" en `decision-request.md`.
 
 ## Fuera de alcance
 
