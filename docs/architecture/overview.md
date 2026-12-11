@@ -35,6 +35,7 @@ por Git.
 | RISK_ASSESSOR | `risk-assessor.mjs` | Clasifica el riesgo con `policies/risk.json`. |
 | Decisión | `decide.mjs` | APROBAR, DEVOLVER (con `--permitir <ruta>` para archivos existentes) o RECHAZAR (solo una persona). |
 | MAIN | `main.mjs` | Commit con trailer `Software-Factory-Task` y `merge --ff-only`. |
+| Brain (bandeja) | `brain-capture.mjs`, `brain-inbox.mjs`, `brain-promote.mjs` | Captura lo aprendido al terminar el flujo; lista la bandeja; promoción o descarte (solo una persona). |
 
 ## Bibliotecas (`scripts/lib/`)
 
@@ -51,6 +52,7 @@ por Git.
 | `interface.mjs` | Política UI/UX y detección de archivos de interfaz. |
 | `remediation.mjs` | Constantes de la autocorrección y firmas de problemas repetidos. |
 | `brain.mjs` | Brain del proyecto (F7a): lectura desde Git, front matter, selección por agente y verificación. |
+| `brain-inbox.mjs` | Bandeja del brain (F7b): fuentes de captura, ids estables, recorte y bloque de promoción. |
 | `risk.mjs`, `glob.mjs`, `codex-runner.mjs`, `reviewer-validator.mjs` | Riesgo, patrones glob, ejecución y validación de Codex. |
 
 ## Archivos de una tarea

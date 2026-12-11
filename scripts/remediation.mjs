@@ -21,6 +21,7 @@ import {
   STAGE_FILES,
   STAGE_RESULT,
   OUT_OF_SCOPE_REASON,
+  REPEATED_PROBLEM_REASON,
   attemptCount,
   conflictsOutsideScope,
   isTechnicalReason,
@@ -503,7 +504,7 @@ try {
 
     for (const signature of signatures) {
       if (previous.has(signature)) {
-        reasons.push(`Problema repetido tras una correccion: ${signature}`);
+        reasons.push(REPEATED_PROBLEM_REASON + signature);
       }
     }
   }

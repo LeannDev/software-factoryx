@@ -37,7 +37,7 @@ Ver [task/pending](../task/pending/).
 | Parte | Contenido | Estado | Diseño |
 |---|---|---|---|
 | F7a | Lectura: `docs/brain/` versionado, entregado a cada agente | Implementada | [F7-brain-capa-1.md](../task/pending/F7-brain-capa-1.md) |
-| F7b | Captura en la bandeja y promoción por la persona | Pendiente | [F7-brain-capa-1.md](../task/pending/F7-brain-capa-1.md) |
+| F7b | Captura en la bandeja y promoción por la persona | Implementada (falta el hito real) | [F7-brain-capa-1.md](../task/pending/F7-brain-capa-1.md) |
 
 Las capas siguientes del brain (bases de conocimiento, servidores MCP,
 memoria persistente) se diseñan después de cerrar la capa 1.

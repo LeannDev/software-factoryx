@@ -1087,6 +1087,22 @@ Si devuelve ERROR:
   git rebase ni git reset directamente.
 - No integrar si MAIN no lo hizo.
 
+## Captura para el brain
+
+Al terminar el flujo (despues de MAIN, al quedar
+la tarea esperando una decision humana, o al
+detenerse por un bloqueo o error), y antes de
+informar el resultado final, ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/brain-capture.mjs" "<task_id>"
+
+- Escribe en la bandeja (.factory/brain/inbox/)
+  lo que la tarea dejo registrado. No cambia el
+  estado de la tarea.
+- Si falla porque la tarea sigue en curso o por
+  otro error, informarlo sin reintentar.
+- No escribir ni editar la bandeja.
+
 ## Resultado final
 
 Informar:
@@ -1109,6 +1125,9 @@ Informar:
 - Advertencias y limitaciones.
 - Advertencias del brain (warnings de init-task.mjs):
   archivos ignorados u omitidos por tamano.
+- Entradas nuevas de la bandeja del brain
+  (new_entries de brain-capture.mjs) y el comando
+  /software-factory:brain para revisarlas.
 - Proxima etapa, si corresponde.
 - Resultado de las pruebas ejecutadas en CODE.
 - Cantidad de correcciones automaticas.

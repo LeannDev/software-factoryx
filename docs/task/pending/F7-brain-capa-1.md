@@ -1,7 +1,7 @@
 # Diseño de F7: Brain, capa 1 (archivos Markdown versionados)
 
-Estado: aprobado con las recomendaciones (D1 a D6). F7a implementada;
-F7b pendiente.
+Estado: aprobado con las recomendaciones (D1 a D6). F7a y F7b
+implementadas. Faltan los dos hitos en una corrida real (sección 10).
 
 ## Diferencias con la propuesta, decididas al implementar (F7a)
 
@@ -23,6 +23,36 @@ F7b pendiente.
   cada etapa.
 - **`max_bytes_per_agent` tiene que ser mayor o igual que
   `max_file_bytes`**, para que cualquier archivo válido pueda entrar.
+
+## Diferencias con la propuesta, decididas al implementar (F7b)
+
+- **La bandeja es JSON, no Markdown.** `.factory/brain/inbox/<task_id>.json`
+  guarda las entradas y su estado (`pending`, `promoted`, `discarded`);
+  `brain-inbox.mjs` la lista y la skill `brain` la muestra. Leer el estado
+  de un Markdown editable sería frágil.
+- **La captura es incremental, no `wx`.** Con `wx`, una captura en espera
+  de decisión impedía capturar después el DEVOLVER o el RECHAZAR. Cada
+  entrada tiene una clave estable (fuente y contenido) y un id
+  `<task_id>#<n>` que no cambia; volver a capturar solo agrega lo nuevo.
+  La bandeja se escribe de forma atómica (temporal y rename).
+- **Las devoluciones salen de `remediation.json`**, donde quedan todas
+  (`human: true`), porque `decision.json` se archiva en cada DEVOLVER. Los
+  conflictos del plan salen de `code.json` (validado) de todos los
+  intentos.
+- **Tope por entrada:** `inbox.max_entry_bytes` en `policies/brain.json`,
+  además de `max_entries_per_task`. Las entradas que no entran quedan en
+  `omitted` por clave.
+- **`brain-inbox.mjs`** lista la bandeja (solo lectura, el modelo puede
+  ejecutarlo); `brain-promote.mjs` solo promueve o descarta.
+- **La promoción exige `main`**, para no modificar el working tree de una
+  tarea en curso, rechaza destinos con componentes ocultos o symlinks y un
+  resultado que supere `max_file_bytes` (la factory lo ignoraría), y avisa
+  si el destino no llega a la audiencia sugerida.
+- **El guardia es `guard-decision.mjs`:** bloquea `brain-promote.mjs` y
+  los comandos que mencionan `.factory/brain`, y las escrituras con
+  herramientas sobre la bandeja.
+- **D3 se completó con F7b:** `decision-request.md` lista los archivos del
+  brain omitidos por tamaño o ignorados.
 
 ## Problema
 

@@ -71,8 +71,10 @@ task.json y decision.json (solo con Read):
 
 - RISK_ASSESSOR/pending con decision APPROVE:
   ejecutar la Etapa 10 - MAIN del orquestador.
-- RISK_ASSESSOR/rejected: informar el rechazo y
-  el motivo. Finalizar.
+- RISK_ASSESSOR/rejected: ejecutar la seccion
+  "Captura para el brain" del orquestador,
+  informar el rechazo, el motivo y las entradas
+  nuevas de la bandeja. Finalizar.
 - CODE/running con fix-plan.json cuyo
   source_stage es RISK_ASSESSOR: continuar con
   las secciones "Correccion" y "Nueva auditoria"

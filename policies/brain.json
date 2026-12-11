@@ -3,5 +3,9 @@
   "default_dir": "docs/brain",
   "agents": ["architect", "code", "security", "ui-ux", "qa"],
   "max_file_bytes": 20000,
-  "max_bytes_per_agent": 40000
+  "max_bytes_per_agent": 40000,
+  "inbox": {
+    "max_entries_per_task": 20,
+    "max_entry_bytes": 4000
+  }
 }

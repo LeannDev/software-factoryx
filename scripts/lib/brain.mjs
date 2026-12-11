@@ -36,6 +36,7 @@ function sha256(content) {
  * @property {string[]} agents
  * @property {number} max_file_bytes
  * @property {number} max_bytes_per_agent
+ * @property {{ max_entries_per_task: number, max_entry_bytes: number }} inbox
  */
 
 /**
@@ -55,7 +56,12 @@ export function isValidBrainPolicy(policy) {
     new Set(policy.agents).size === policy.agents.length &&
     Number.isInteger(policy.max_file_bytes) && policy.max_file_bytes > 0 &&
     Number.isInteger(policy.max_bytes_per_agent) &&
-    policy.max_bytes_per_agent >= policy.max_file_bytes
+    policy.max_bytes_per_agent >= policy.max_file_bytes &&
+    Number.isInteger(policy.inbox?.max_entries_per_task) &&
+    policy.inbox.max_entries_per_task > 0 &&
+    Number.isInteger(policy.inbox?.max_entry_bytes) &&
+    policy.inbox.max_entry_bytes > 0 &&
+    policy.inbox.max_entry_bytes < policy.max_file_bytes
   );
 }
 

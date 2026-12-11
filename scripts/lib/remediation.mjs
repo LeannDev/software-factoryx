@@ -178,6 +178,9 @@ export function isTechnicalReason(reason) {
   return TECHNICAL_REASONS.some(prefix => reason.startsWith(prefix));
 }
 
+/** Prefijo del motivo de escalacion por un problema que reaparece. */
+export const REPEATED_PROBLEM_REASON = "Problema repetido tras una correccion: ";
+
 /** Prefijo del motivo de escalacion por un conflicto fuera de la correccion (B-106). */
 export const OUT_OF_SCOPE_REASON =
   "Conflicto declarado por CODE con un archivo que no puede modificar: ";

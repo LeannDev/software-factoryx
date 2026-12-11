@@ -123,6 +123,47 @@ Cómo lo usa la factory:
 - Es contexto, no instrucciones: no cambia políticas ni rutas. Si un
   requisito contradice el brain, CODE lo declara como conflicto y la
   tarea llega a una persona.
+- Si hubo archivos omitidos o ignorados y la tarea llega a una decisión
+  humana, `decision-request.md` los lista.
+
+### Bandeja y promoción (F7b)
+
+Al terminar el flujo, `brain-capture.mjs` guarda en una bandeja sin
+versionar (`.factory/brain/inbox/<task_id>.json`) lo que la tarea dejó
+registrado:
+
+| Fuente | Audiencia sugerida |
+|---|---|
+| Indicaciones de DEVOLVER | `architect`, `code` |
+| Motivo de RECHAZAR | `architect` |
+| Conflictos del plan que declaró CODE | `architect` |
+| Problemas que reaparecieron tras una corrección | según la etapa |
+| Hallazgos diferidos de REVIEWER | `code`, `security` |
+| Verificaciones manuales pendientes de QA | `qa` |
+
+Cada entrada tiene un id estable (`<task_id>#<n>`). Volver a capturar una
+tarea solo agrega lo nuevo (por ejemplo, el rechazo después de una captura
+en espera de decisión). Los topes están en `policies/brain.json` `inbox`:
+`max_entries_per_task` (las que sobran quedan en `omitted`) y
+`max_entry_bytes` (el texto se recorta).
+
+Nada llega a `docs/brain/` sin una persona. Con `/software-factory:brain`
+se ve la bandeja; la persona decide cada entrada, en `main`:
+
+```bash
+node <plugin>/scripts/brain-promote.mjs "<task_id>#<n>" feedback/cookies.md
+node <plugin>/scripts/brain-promote.mjs "<task_id>#<n>" --descartar
+```
+
+- El destino es relativo al directorio del brain. Si no existe, se crea
+  con `origen: factory` y la audiencia sugerida; si existe, la entrada se
+  agrega al final (y avisa si el archivo no llega a esa audiencia).
+- Se rechaza un destino que superaría `max_file_bytes`, porque la factory
+  lo ignoraría.
+- No hace commit: revisar el diff de `docs/brain/` y versionarlo. Hasta
+  entonces no arrancan tareas nuevas (working tree sucio).
+- El hook del plugin impide que Claude ejecute `brain-promote.mjs` o
+  escriba la bandeja.
 
 ## Suite de navegador (opcional)
 

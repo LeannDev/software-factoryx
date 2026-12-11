@@ -170,10 +170,10 @@ convenciones, decisiones y errores recurrentes.
   romper las bases 1 y 2: lo que llegue a un agente tiene que poder
   reproducirse y quedar registrado en la tarea.
 
-**Estado: parcial.** La capa 1 está diseñada en
-[F7](task/pending/F7-brain-capa-1.md). La lectura (F7a) está
-implementada; la captura de lo que aprende la factory y la promoción
-(F7b) todavía no.
+**Estado: parcial.** La capa 1 ([F7](task/pending/F7-brain-capa-1.md))
+está implementada: lectura (F7a), y captura en la bandeja y promoción por
+la persona (F7b). Faltan sus hitos en una corrida real y las capas
+siguientes.
 
 ### Por qué
 
@@ -190,13 +190,17 @@ gasta correcciones en problemas ya resueltos.
 ### Dónde se cumple hoy
 
 `init-task.mjs` (`profile-summary.md`, `brain/<agente>.md`),
-`lib/brain.mjs`, `policies/brain.json`, `lib/correction-context.mjs`,
+`lib/brain.mjs`, `policies/brain.json`, `brain-capture.mjs`,
+`brain-promote.mjs` (`lib/brain-inbox.mjs`), `lib/correction-context.mjs`,
 `remediation.mjs` y `decide.mjs` (`fix-plan.json`), `lib/review-delta.mjs`.
 
 ### Huecos conocidos
 
-- La captura del *brain* (F7b) no está implementada: lo aprendido en una
-  tarea se pierde al cerrarla, salvo que una persona lo escriba.
+- La captura depende de que la skill ejecute `brain-capture.mjs` al
+  terminar el flujo: si el orquestador no lo hace, se puede ejecutar a
+  mano y captura igual (lee lo registrado en la tarea).
+- Lo capturado solo llega a los agentes si una persona lo promueve y lo
+  versiona.
 - La documentación del proyecto objetivo no se usa como fuente de
   contexto.
 

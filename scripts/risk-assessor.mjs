@@ -163,6 +163,25 @@ function buildRequest(risk, task) {
     );
   }
 
+  // F7 (D3): el brain recortado no sube el riesgo, pero se informa.
+  const brainOmitted = [...new Set(
+    Object.values(task.brain?.agents ?? {})
+      .flatMap((/** @type {any} */ agent) => agent?.omitted ?? [])
+  )].sort();
+  const brainIgnored = task.brain?.ignored ?? [];
+
+  if (brainOmitted.length > 0 || brainIgnored.length > 0) {
+    lines.push(
+      "## Brain del proyecto",
+      "",
+      "Los agentes trabajaron sin estos archivos del brain:",
+      "",
+      ...brainOmitted.map(file => `- ${file} (omitido por tamano)`),
+      ...brainIgnored.map((/** @type {any} */ item) => `- ${item.path} (ignorado: ${item.reason})`),
+      ""
+    );
+  }
+
   if (risk.findings.length > 0) {
     lines.push("## Hallazgos registrados", "");
     lines.push(
