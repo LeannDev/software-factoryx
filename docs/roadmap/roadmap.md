@@ -4,7 +4,7 @@ Estado de la Etapa 1 (flujo de INPUT a MAIN) y próximos pasos. El detalle
 histórico de cada fase, con sus decisiones, está en
 [plan-mejoras.md](plan-mejoras.md).
 
-## Etapa 1: completada
+## Etapa 1: cerrada (2026-12-12)
 
 | Fase | Contenido | Estado | Diseño |
 |---|---|---|---|
@@ -19,18 +19,25 @@ histórico de cada fase, con sus decisiones, está en
 
 Orden de ejecución: F0, F1, F3, F2, F3.1, F6, F4, F5.
 
-## Pendiente para cerrar la Etapa 1
+## Cierre de la Etapa 1
 
-Ver [task/pending](../task/pending/).
-
-- Corrida real del flujo completo sobre un proyecto Django
-  ([001](../task/pending/001-corrida-real-django.md)).
-- ~~Corrida real del flujo completo con la suite de navegador~~:
-  completada ([002](../task/completed/002-corrida-real-navegador.md)).
-- ~~`// @ts-check` en `scripts/lib/codex-runner.mjs`~~: completada
+- Corrida real del flujo completo con la suite de navegador
+  ([002](../task/completed/002-corrida-real-navegador.md)): ocho tareas
+  de `factory-lab` llegaron a MAIN.
+- `// @ts-check` en `scripts/lib/codex-runner.mjs`
   ([003](../task/completed/003-ts-check-codex-runner.md)).
-- ~~Repositorio remoto y publicación~~: completada
+- Repositorio remoto y publicación
   ([004](../task/completed/004-repositorio-remoto.md)).
+
+La corrida real sobre Python y Django
+([001](../task/pending/001-corrida-real-django.md)) no bloquea el cierre:
+los perfiles están probados con un intérprete falso y con pytest real en
+el camino JUnit. Es el siguiente paso.
+
+## Próximo: corrida real sobre Python y Django
+
+- [001](../task/pending/001-corrida-real-django.md): el flujo completo
+  con agentes sobre un proyecto `python-pytest` y otro `python-django`.
 
 ## Brain del proyecto (F7)
 

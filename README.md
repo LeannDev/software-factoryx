@@ -228,7 +228,8 @@ convenciones y cómo agregar una etapa o un perfil en
 - [x] Etapa 1: INPUT → MAIN, autocorrección, riesgo y decisión humana
 - [x] Perfiles por stack: Node, Python y Django
 - [x] Suite de navegador con Playwright y axe-core
-- [ ] Corridas reales completas sobre Django y con navegador
+- [x] Corrida real completa con navegador
+- [ ] Corrida real completa sobre Python y Django
 - [x] Repositorio público, CI y licencia MIT
 - [ ] Etapa 2: CI/CD y STAGING
 
