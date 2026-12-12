@@ -16,7 +16,9 @@ export const STAGE_FILES = {
     "reviewer-snapshot.json",
     "reviewer-execution.json",
     "reviewer-report.json",
-    "reviewer.json"
+    "reviewer.json",
+    "reviewer-delta.json",
+    "reviewer-delta.diff"
   ]
 };
 
@@ -174,4 +176,71 @@ const TECHNICAL_REASONS = [
  */
 export function isTechnicalReason(reason) {
   return TECHNICAL_REASONS.some(prefix => reason.startsWith(prefix));
+}
+
+/** Prefijo del motivo de escalacion por un problema que reaparece. */
+export const REPEATED_PROBLEM_REASON = "Problema repetido tras una correccion: ";
+
+/** Prefijo del motivo de escalacion por un conflicto fuera de la correccion (B-106). */
+export const OUT_OF_SCOPE_REASON =
+  "Conflicto declarado por CODE con un archivo que no puede modificar: ";
+
+const PATH_PATTERN = /[A-Za-z0-9_\-][A-Za-z0-9_.\-/]*\.[A-Za-z0-9]+/g;
+
+/**
+ * Archivos que impiden corregir un fallo de pruebas porque CODE declaro
+ * un conflicto sobre ellos (plan_conflicts) y quedan fuera de los que la
+ * correccion puede modificar (B-106). Reintentar no puede resolverlo:
+ * la siguiente correccion solo autoriza los archivos ya modificados.
+ *
+ * Un archivo cuenta si: el fallo lo nombra (campo file o texto del
+ * detalle), algun conflicto lo nombra, no esta entre los modificados y
+ * existia en el commit base.
+ *
+ * @param {object} options
+ * @param {any[]} options.planConflicts plan_conflicts del informe de CODE.
+ * @param {any[]} options.failures Fallos de pruebas corregibles.
+ * @param {Set<string>} options.changedFiles Archivos modificados por la tarea.
+ * @param {(file: string) => boolean} options.existsAtBase
+ * @returns {string[]} Rutas ordenadas, sin repetir.
+ */
+export function conflictsOutsideScope({
+  planConflicts,
+  failures,
+  changedFiles,
+  existsAtBase
+}) {
+  const texts = (Array.isArray(planConflicts) ? planConflicts : [])
+    .map(item => [item?.requirement, item?.conflict, item?.evidence]
+      .map(value => String(value ?? ""))
+      .join("\n"));
+
+  if (texts.length === 0) {
+    return [];
+  }
+
+  const conflictPaths = new Set(
+    texts.flatMap(text => text.match(PATH_PATTERN) ?? [])
+  );
+
+  const result = new Set();
+
+  for (const failure of failures) {
+    const detail = String(failure?.detail ?? "");
+    const candidates = typeof failure?.file === "string" && failure.file
+      ? [failure.file]
+      : [...conflictPaths].filter(file => detail.includes(file));
+
+    for (const file of candidates) {
+      if (
+        !changedFiles.has(file) &&
+        texts.some(text => text.includes(file)) &&
+        existsAtBase(file)
+      ) {
+        result.add(file);
+      }
+    }
+  }
+
+  return [...result].sort();
 }

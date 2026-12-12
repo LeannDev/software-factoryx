@@ -13,13 +13,17 @@ import path from "node:path";
 import {
   sha256,
   createSnapshot,
+  git,
   normalizeReviewedFiles
 } from "./lib/integrity.mjs";
 import {
   REMEDIABLE_STAGES,
   STAGE_FILES,
   STAGE_RESULT,
+  OUT_OF_SCOPE_REASON,
+  REPEATED_PROBLEM_REASON,
   attemptCount,
+  conflictsOutsideScope,
   isTechnicalReason,
   isValidRemediationPolicy,
   problemSignature
@@ -37,6 +41,12 @@ import {
   updateTask,
   writeJson
 } from "./lib/common.mjs";
+import {
+  EXISTING_TESTS_CONSTRAINT,
+  LAST_CORRECTION_FILE,
+  OPTIONAL_FINDINGS_CONSTRAINT,
+  buildCorrectionContext
+} from "./lib/correction-context.mjs";
 import { loadTaskProfile } from "./lib/profile.mjs";
 
 const taskId = process.argv[2];
@@ -464,6 +474,25 @@ try {
 
   reasons.push(...assessment.reasons);
 
+  // B-106: CODE declaro que un fallo choca con un archivo que la
+  // correccion no le deja tocar. Reintentar no lo resuelve: decide
+  // una persona, que puede autorizar el archivo con DEVOLVER --permitir.
+  const outOfScopeFiles = conflictsOutsideScope({
+    planConflicts: code.report?.plan_conflicts ?? [],
+    failures: assessment.test_failures,
+    changedFiles,
+    existsAtBase: file => {
+      try {
+        git(["cat-file", "-e", `${task.base_commit}:${file}`], root);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  });
+
+  reasons.push(...outOfScopeFiles.map(file => OUT_OF_SCOPE_REASON + file));
+
   // Falta de progreso: un problema que ya motivo una correccion
   // anterior reaparece. Reintentar no lo va a resolver.
   const signatures = [...new Set(signaturesOf(sourceStage, assessment))];
@@ -475,7 +504,7 @@ try {
 
     for (const signature of signatures) {
       if (previous.has(signature)) {
-        reasons.push(`Problema repetido tras una correccion: ${signature}`);
+        reasons.push(REPEATED_PROBLEM_REASON + signature);
       }
     }
   }
@@ -519,6 +548,7 @@ try {
       created_at: new Date().toISOString(),
       fingerprint: current.fingerprint,
       reasons: uniqueReasons,
+      out_of_scope_files: outOfScopeFiles,
       findings: assessment.findings,
       unmet_criteria: assessment.unmet_criteria,
       test_failures: limitFeedback(
@@ -535,6 +565,7 @@ try {
       retries_used: existing.retries_used,
       max_retries: policy.max_retries,
       reasons: uniqueReasons,
+      out_of_scope_files: outOfScopeFiles,
       escalation_file: escalationFile
     });
 
@@ -575,6 +606,22 @@ try {
       reports.push("fix-plan.json");
     }
 
+    if (fs.existsSync(path.join(taskDir, LAST_CORRECTION_FILE))) {
+      reports.push(LAST_CORRECTION_FILE);
+    }
+
+    // Historial, diff de la ultima correccion y pruebas existentes: se
+    // leen antes de archivar los informes del intento actual.
+    const correction = buildCorrectionContext({
+      root,
+      taskDir,
+      task,
+      profile,
+      current,
+      sourceStage: sourceStage,
+      requiredFindings: assessment.findings
+    });
+
     fs.mkdirSync(attemptsRoot, { recursive: true });
 
     archiveDir = path.join(attemptsRoot, previousAttempt);
@@ -603,6 +650,7 @@ try {
         assessment.test_failures,
         policy.max_feedback_bytes
       ),
+      ...correction.fields,
       constraints: [
         "Respetar el plan original.",
         "Corregir todos los problemas indicados.",
@@ -613,6 +661,8 @@ try {
           : "No crear archivos nuevos.",
         "No ampliar el alcance.",
         "No eliminar, omitir ni debilitar pruebas para que pasen.",
+        EXISTING_TESTS_CONSTRAINT,
+        OPTIONAL_FINDINGS_CONSTRAINT,
         "No modificar configuraciones.",
         "No agregar dependencias."
       ]
@@ -645,6 +695,14 @@ try {
 
     for (const name of reports) {
       fs.unlinkSync(path.join(taskDir, name));
+    }
+
+    if (correction.diff !== null) {
+      fs.writeFileSync(
+        path.join(taskDir, LAST_CORRECTION_FILE),
+        correction.diff,
+        { flag: "wx" }
+      );
     }
 
     const remediation = {

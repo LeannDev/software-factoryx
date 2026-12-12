@@ -43,6 +43,13 @@ export function isValidUiUxPolicy(policy) {
       (/** @type {string} */ item) => AXE_IMPACTS.includes(item)
     ) &&
     isPositiveInts(policy.viewports) &&
+    // axe-core es lo mas lento de la auditoria: corre solo en estos
+    // viewports (siempre incluye el minimo); el desborde, en todos.
+    isPositiveInts(policy.axe_viewports) &&
+    policy.axe_viewports.every(
+      (/** @type {number} */ item) => policy.viewports.includes(item)
+    ) &&
+    policy.axe_viewports.includes(Math.min(...policy.viewports)) &&
     isPositiveInts(policy.overflow_viewports) &&
     policy.overflow_viewports.every(
       (/** @type {number} */ item) => policy.viewports.includes(item)
@@ -50,7 +57,62 @@ export function isValidUiUxPolicy(policy) {
     Number.isInteger(policy.max_screenshots) &&
     policy.max_screenshots >= 0 &&
     policy.max_screenshots <= 10 &&
-    typeof policy.require_e2e_for_interface_changes === "boolean"
+    typeof policy.require_e2e_for_interface_changes === "boolean" &&
+    isValidMobileDesign(policy.mobile_design)
+  );
+}
+
+/**
+ * Reglas de diseno movil: UI/UX las audita y el controlador fija la
+ * severidad de cada hallazgo que cita una regla.
+ *
+ * @param {any} block
+ * @returns {boolean}
+ */
+function isValidMobileDesign(block) {
+  if (
+    !block ||
+    typeof block !== "object" ||
+    typeof block.scope !== "string" ||
+    block.scope.trim().length === 0 ||
+    !Array.isArray(block.rules) ||
+    block.rules.length === 0
+  ) {
+    return false;
+  }
+
+  const ids = new Set();
+
+  for (const rule of block.rules) {
+    if (
+      !rule ||
+      typeof rule.id !== "string" ||
+      !/^MOB-\d{3}$/.test(rule.id) ||
+      ids.has(rule.id) ||
+      !SEVERITIES.includes(rule.severity) ||
+      typeof rule.rule !== "string" ||
+      rule.rule.trim().length === 0
+    ) {
+      return false;
+    }
+
+    ids.add(rule.id);
+  }
+
+  return true;
+}
+
+/**
+ * Severidad de cada regla de diseno movil, por id.
+ *
+ * @param {any} policy Politica UI/UX valida.
+ * @returns {Map<string, string>}
+ */
+export function mobileRuleSeverities(policy) {
+  return new Map(
+    policy.mobile_design.rules.map(
+      (/** @type {{id: string, severity: string}} */ rule) => [rule.id, rule.severity]
+    )
   );
 }
 

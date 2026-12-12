@@ -6,6 +6,10 @@
 //   el prefijo "!" de Claude Code.
 // - Bloquea las escrituras con herramientas (Write, Edit, ...) sobre los
 //   registros de riesgo, decision e integracion.
+// - Brain (F7b, D4): bloquea brain-promote.mjs y los comandos que
+//   mencionan la bandeja (.factory/brain/), y las escrituras con
+//   herramientas sobre ella. Promover o descartar es decision de una
+//   persona; para leer la bandeja, brain-inbox.mjs o la herramienta Read.
 //
 // Codigo de salida 2: Claude Code cancela la herramienta y muestra el
 // motivo al modelo. Cualquier otro caso: 0 (permitido).
@@ -39,6 +43,14 @@ const params = input?.tool_input ?? {};
 if (tool === "Bash") {
   const command = String(params.command ?? "");
 
+  if (/brain-promote\.mjs/.test(command) || /\.factory[\\/]+brain\b/.test(command)) {
+    block(
+      "Software Factory: promover o descartar entradas del brain lo decide " +
+      "una persona. No ejecutar brain-promote.mjs ni modificar la bandeja. " +
+      "Para listarla, usar brain-inbox.mjs."
+    );
+  }
+
   if (/decide\.mjs/.test(command) || /decision\.json/.test(command)) {
     block(
       "Software Factory: la decision de riesgo solo la toma una persona. " +
@@ -49,6 +61,13 @@ if (tool === "Bash") {
 } else {
   const file = String(params.file_path ?? params.notebook_path ?? "")
     .replace(/\\/g, "/");
+
+  if (file.includes("/.factory/brain/")) {
+    block(
+      "Software Factory: la bandeja del brain solo la escriben " +
+      "brain-capture.mjs y brain-promote.mjs."
+    );
+  }
 
   if (
     file.includes("/.factory/tasks/") &&

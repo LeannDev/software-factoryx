@@ -15,6 +15,7 @@ import {
   uiUxReport,
   useRepo
 } from "./helpers/factory.mjs";
+import { isValidUiUxPolicy } from "../scripts/lib/interface.mjs";
 
 const UI_FILES = {
   ...SOURCE_FILES,
@@ -107,6 +108,94 @@ test("UI/UX: acepta rutas absolutas y bloquea archivos sin revisar", t => {
 
   assert.equal(result.json.decision, "BLOCK");
   assert.deepEqual(result.json.result.missing_files, ["tests/sum.test.mjs"]);
+});
+
+// ---- UI/UX: reglas de diseno movil -------------------------------
+
+function mobileFinding(rule, severity) {
+  return uiUxFinding({ id: `UX-${rule}`, category: "RESPONSIVE", rule, severity });
+}
+
+test("UI/UX: un incumplimiento movil LOW queda informado y aprueba", t => {
+  const repo = useRepo(t);
+  securityPendingWithUi(repo);
+  repo.ok("ui-ux.mjs", ["start", repo.taskId]);
+  const result = uiUxFinalize(repo, uiUxReport(UI_FILE_LIST, {
+    findings: [mobileFinding("MOB-001", "LOW")]
+  }));
+
+  assert.equal(result.json.decision, "PASS");
+  assert.equal(result.json.result.counts.LOW, 1);
+  assert.deepEqual(result.json.result.severity_adjusted_findings, []);
+});
+
+test("UI/UX: la severidad de una regla movil la fija la politica", t => {
+  const repo = useRepo(t);
+  securityPendingWithUi(repo);
+  repo.ok("ui-ux.mjs", ["start", repo.taskId]);
+
+  // MOB-004 (alto en vh) es HIGH aunque el agente lo informe LOW.
+  const result = uiUxFinalize(repo, uiUxReport(UI_FILE_LIST, {
+    findings: [mobileFinding("MOB-004", "LOW"), mobileFinding("MOB-003", "HIGH")]
+  }));
+
+  assert.equal(result.json.decision, "BLOCK");
+  assert.equal(repo.state(), "UI_UX:blocked");
+
+  const ux = repo.readTaskFile("ui-ux.json");
+  assert.deepEqual(ux.severity_adjusted_findings, ["UX-MOB-004", "UX-MOB-003"]);
+  assert.deepEqual(ux.blocking_findings.map(item => item.id), ["UX-MOB-004"]);
+  assert.equal(ux.blocking_findings[0].severity, "HIGH");
+  assert.equal(ux.blocking_findings[0].reported_severity, "LOW");
+  assert.equal(ux.report.findings[1].severity, "LOW");
+  assert.deepEqual(ux.counts, { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 1, INFO: 0 });
+
+  // El bloqueo por una regla movil es corregible.
+  const remediation = repo.run("remediation.mjs", [repo.taskId]);
+  assert.equal(remediation.json.decision, "RETRY", remediation.stdout + remediation.stderr);
+});
+
+test("UI/UX: una regla movil inexistente invalida el informe", t => {
+  const repo = useRepo(t);
+  securityPendingWithUi(repo);
+  repo.ok("ui-ux.mjs", ["start", repo.taskId]);
+  const result = uiUxFinalize(repo, uiUxReport(UI_FILE_LIST, {
+    findings: [mobileFinding("MOB-999", "LOW")]
+  }));
+
+  assert.equal(result.status, 1);
+  assert.match(result.json.error, /Regla de diseno movil desconocida: MOB-999/);
+  assert.equal(repo.state(), "UI_UX:failed");
+});
+
+test("UI/UX: una politica sin reglas moviles validas se rechaza", () => {
+  const policy = JSON.parse(
+    fs.readFileSync(new URL("../policies/ui-ux.json", import.meta.url), "utf8")
+  );
+
+  assert.equal(isValidUiUxPolicy(policy), true);
+
+  for (const mobile_design of [
+    undefined,
+    { scope: "x", rules: [] },
+    { scope: "", rules: [{ id: "MOB-001", severity: "LOW", rule: "x" }] },
+    { scope: "x", rules: [{ id: "MOB-1", severity: "LOW", rule: "x" }] },
+    { scope: "x", rules: [{ id: "MOB-001", severity: "BAJA", rule: "x" }] },
+    { scope: "x", rules: [{ id: "MOB-001", severity: "LOW", rule: " " }] },
+    {
+      scope: "x",
+      rules: [
+        { id: "MOB-001", severity: "LOW", rule: "x" },
+        { id: "MOB-001", severity: "HIGH", rule: "y" }
+      ]
+    }
+  ]) {
+    assert.equal(
+      isValidUiUxPolicy({ ...policy, mobile_design }),
+      false,
+      JSON.stringify(mobile_design)
+    );
+  }
 });
 
 // ---- QA ----------------------------------------------------------

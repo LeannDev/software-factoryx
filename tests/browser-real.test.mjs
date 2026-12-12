@@ -9,7 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { SOURCE_FILES, codeReport, useRepo } from "./helpers/factory.mjs";
+import { SOURCE_FILES, codeReport, usePluginCopy, useRepo } from "./helpers/factory.mjs";
 
 const installation = process.env.SF_TEST_PLAYWRIGHT_DIR;
 const available =
@@ -38,14 +38,19 @@ const SPEC = [
   ""
 ].join("\n");
 
-function realRepo(t, page, spec = SPEC) {
+function realRepo(t, page, spec = SPEC, { pluginRoot, port = null } = {}) {
   const repo = useRepo(t, {
+    pluginRoot,
     env: { PLAYWRIGHT_BROWSERS_PATH: path.join(installation, "browsers") }
   });
   repo.commit({
     ".gitignore": ".factory/\nnode_modules\n",
     "factory.config.json": JSON.stringify({ schema_version: 1, browser: { enabled: true } }),
-    "playwright.config.mjs": 'export default { testDir: "tests/e2e" };\n'
+    "playwright.config.mjs": port === null
+      ? 'export default { testDir: "tests/e2e" };\n'
+      : `export default { testDir: "tests/e2e", use: { baseURL: "http://127.0.0.1:${port}" }, ` +
+        `webServer: { command: "python3 -m http.server ${port} --bind 127.0.0.1 --directory src", ` +
+        `url: "http://127.0.0.1:${port}/index.html", reuseExistingServer: false } };\n`
   });
   fs.symlinkSync(path.join(installation, "node_modules"), repo.path("node_modules"));
 
@@ -70,9 +75,19 @@ test("Playwright real: el fixture audita cada viewport y la suite pasa", { skip,
 
   assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues, null, 2));
   assert.equal(browser.counts.pass, 1);
-  assert.equal(browser.records, 3);
-  assert.equal(browser.screenshots.length, 3);
+  assert.equal(browser.records, 5);
+  // La spec es de la tarea: su estado en los viewports de axe.
+  assert.equal(browser.screenshots.length, 2);
   assert.ok(browser.screenshots.every(file => fs.statSync(file).size > 0));
+
+  // axe solo en los viewports de auditoria; el desborde, en todos.
+  const records = fs.readdirSync(path.join(browser.artifacts_dir, "axe"))
+    .map(name => JSON.parse(fs.readFileSync(path.join(browser.artifacts_dir, "axe", name), "utf8")));
+  assert.deepEqual(
+    records.filter(item => item.axe).map(item => item.viewport).sort((a, b) => a - b),
+    [360, 1366]
+  );
+  assert.ok(records.every(item => typeof item.overflow === "boolean"));
 
   const changed = repo.changedFiles().sort();
   assert.ok(!changed.some(file => /test-results|playwright-report/.test(file)), changed.join(", "));
@@ -92,7 +107,7 @@ test("Playwright real: una imagen sin texto alternativo bloquea por axe", { skip
   assert.ok(code.tests.issues.some(item => item.kind === "a11y_violation"));
 });
 
-test("Playwright real: un desborde horizontal en 320 px bloquea", { skip, timeout: 240000 }, t => {
+test("Playwright real: un desborde horizontal en 360 px bloquea", { skip, timeout: 240000 }, t => {
   const { code } = realRepo(
     t,
     PAGE.replace("<p>Resultado: 5</p>", '<p>Resultado: 5</p><div style="width:600px">ancho</div>')
@@ -100,9 +115,116 @@ test("Playwright real: un desborde horizontal en 320 px bloquea", { skip, timeou
 
   assert.deepEqual(
     code.tests.issues.map(item => item.kind),
-    ["responsive_overflow"],
+    ["responsive_overflow", "responsive_overflow"],
     JSON.stringify(code.tests.issues, null, 2)
   );
+  assert.deepEqual(code.tests.browser.overflow.map(item => item.viewport).sort(), [360, 390]);
+});
+
+test("Playwright real: varias pruebas en paralelo, todas auditadas y una sola con capturas", { skip, timeout: 240000 }, t => {
+  const spec = [
+    "const { test, expect } = await import(process.env.SF_BROWSER_FIXTURE);",
+    "",
+    ...[1, 2, 3, 4].map(n => [
+      `test("caso ${n}", async ({ page }) => {`,
+      "  await page.goto(`file://${process.cwd()}/src/index.html`);",
+      `  await page.evaluate(() => { document.querySelector("p").textContent = "Resultado: ${n}"; });`,
+      '  await expect(page.locator("h1")).toHaveText("Suma");',
+      "});"
+    ].join("\n"))
+  ].join("\n");
+  const { code } = realRepo(t, PAGE, spec);
+  const browser = code.tests.browser;
+
+  assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues, null, 2));
+  assert.equal(browser.counts.pass, 4);
+  assert.equal(browser.records, 20);
+
+  // Cada prueba de la tarea deja un estado distinto: 4 x (360, 1366)
+  // capturas, y UI/UX recibe las de la politica, prueba por prueba.
+  assert.equal(fs.readdirSync(path.join(browser.artifacts_dir, "screenshots")).length, 8);
+  assert.deepEqual(browser.screenshot_details.map(item => [item.test, item.viewport]), [
+    ["caso 1", 360], ["caso 1", 1366],
+    ["caso 2", 360], ["caso 2", 1366],
+    ["caso 3", 360], ["caso 3", 1366]
+  ]);
+});
+
+const NO_JS_SPEC = [
+  "const { test, expect } = await import(process.env.SF_BROWSER_FIXTURE);",
+  "",
+  "test.use({ javaScriptEnabled: false });",
+  "",
+  'test("sin JavaScript se ve el titulo", async ({ page }) => {',
+  "  await page.goto(process.env.SF_TEST_URL ?? \"/index.html\");",
+  '  await expect(page.locator("h1")).toHaveText("Suma");',
+  "});",
+  ""
+].join("\n");
+
+test("Playwright real: una pagina sin JavaScript se audita con una copia de su DOM", { skip, timeout: 240000 }, t => {
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const { code } = realRepo(
+    t,
+    PAGE.replace("<p>Resultado: 5</p>", '<p>Resultado: 5</p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">'),
+    NO_JS_SPEC,
+    { port }
+  );
+  const browser = code.tests.browser;
+
+  assert.equal(browser.counts?.pass, 1, JSON.stringify(code.tests.issues, null, 2));
+  assert.deepEqual(browser.axe_skipped, []);
+  assert.ok(
+    browser.blocking_violations.some(item => item.rule === "image-alt"),
+    JSON.stringify(browser.blocking_violations, null, 2)
+  );
+});
+
+test("Playwright real: sin JavaScript y fuera de http, axe se omite y se informa", { skip, timeout: 240000 }, t => {
+  const { code } = realRepo(t, PAGE, NO_JS_SPEC.replace(
+    'process.env.SF_TEST_URL ?? \"/index.html\"',
+    "`file://${process.cwd()}/src/index.html`"
+  ));
+  const browser = code.tests.browser;
+
+  assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues, null, 2));
+  assert.deepEqual(browser.axe_skipped.map(item => item.reason), ["javascript_disabled"]);
+});
+
+test("Playwright real: al agotarse el tiempo la suite se detiene e informa lo ejecutado", { skip, timeout: 240000 }, t => {
+  const pluginRoot = usePluginCopy(t, {
+    policies: {
+      "qa.json": policy => ({ ...policy, browser: { ...policy.browser, timeout_ms: 25000, workers: 1 } })
+    }
+  });
+  const spec = [
+    "const { test, expect } = await import(process.env.SF_BROWSER_FIXTURE);",
+    "",
+    'test("rapida", async ({ page }) => {',
+    "  await page.goto(`file://${process.cwd()}/src/index.html`);",
+    '  await expect(page.locator("h1")).toHaveText("Suma");',
+    "});",
+    "",
+    'test("colgada", async ({ page }) => {',
+    "  test.setTimeout(120000);",
+    "  await page.goto(`file://${process.cwd()}/src/index.html`);",
+    "  await new Promise(resolve => setTimeout(resolve, 100000));",
+    "});",
+    "",
+    'test("ultima", async ({ page }) => {',
+    "  await page.goto(`file://${process.cwd()}/src/index.html`);",
+    "});",
+    ""
+  ].join("\n");
+  const { code } = realRepo(t, PAGE, spec, { pluginRoot });
+  const browser = code.tests.browser;
+
+  assert.equal(code.outcome, "blocked");
+  assert.deepEqual(code.tests.issues.map(item => item.kind), ["timeout"], JSON.stringify(code.tests.issues, null, 2));
+  assert.equal(browser.execution.timed_out, false, "corte ordenado, no forzado");
+  assert.equal(browser.counts.pass, 1);
+  assert.deepEqual(browser.not_run.map(name => name.split("::").pop()), ["colgada", "ultima"]);
+  assert.match(code.tests.issues[0].detail, /Pasaron:\n  - .*rapida/);
 });
 
 test("Playwright real: una prueba que no usa el fixture queda sin auditoria", { skip, timeout: 240000 }, t => {

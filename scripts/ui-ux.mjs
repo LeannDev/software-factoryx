@@ -22,9 +22,11 @@ import {
 } from "./lib/common.mjs";
 import {
   interfaceFiles as detectInterfaceFiles,
-  isValidUiUxPolicy
+  isValidUiUxPolicy,
+  mobileRuleSeverities
 } from "./lib/interface.mjs";
 import { parseSections, readUiUxFlag } from "./lib/plan.mjs";
+import { verifyBrainContext } from "./lib/brain.mjs";
 
 const [action, taskId] = process.argv.slice(2);
 
@@ -70,6 +72,11 @@ try {
     task.status === "running"
   ) {
     started = true;
+  }
+
+  if (action === "finalize") {
+    // El contexto del brain de UI/UX no cambio desde INPUT (F7, D5).
+    verifyBrainContext(taskDir, task, "ui-ux");
   }
 
   const code = readJson(
@@ -219,7 +226,10 @@ try {
           artifacts_dir: browserRun.artifacts_dir,
           nonblocking_violations: browserRun.nonblocking_violations,
           screenshots: browserRun.screenshots.slice(0, policy.max_screenshots),
-          viewports: browserRun.viewports
+          screenshot_details: (browserRun.screenshot_details ?? []).slice(0, policy.max_screenshots),
+          axe_skipped: browserRun.axe_skipped ?? [],
+          viewports: browserRun.viewports,
+          axe_viewports: browserRun.axe_viewports ?? browserRun.viewports
         }
       : {
           executed: false,
@@ -337,6 +347,10 @@ try {
 
     const ids = new Set();
 
+    const mobileRules = mobileRuleSeverities(policy);
+
+    const adjustedFindings = [];
+
     const counts = Object.fromEntries(
       severities.map(level => [level, 0])
     );
@@ -381,6 +395,24 @@ try {
         finding.line > 0,
         "Numero de linea invalido."
       );
+
+      // Un hallazgo que cita una regla de diseno movil toma la severidad
+      // de la politica, no la que eligio el agente.
+      if (finding.rule !== undefined) {
+        assert(
+          typeof finding.rule === "string" &&
+          mobileRules.has(finding.rule),
+          `Regla de diseno movil desconocida: ${finding.rule}`
+        );
+
+        const ruleSeverity = mobileRules.get(finding.rule);
+
+        if (finding.severity !== ruleSeverity) {
+          finding.reported_severity = finding.severity;
+          finding.severity = ruleSeverity;
+          adjustedFindings.push(finding.id);
+        }
+      }
 
       counts[finding.severity]++;
     }
@@ -447,6 +479,7 @@ try {
       files_reviewed_normalized: reviewed.files,
       rejected_reviewed_files: reviewed.rejected,
       blocking_findings: blockingFindings,
+      severity_adjusted_findings: adjustedFindings,
       integrity: {
         passed: integrityPassed,
         before: before.snapshot.fingerprint,

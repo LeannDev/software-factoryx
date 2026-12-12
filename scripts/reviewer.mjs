@@ -7,6 +7,11 @@ import {
 import { runCodexReview } from "./lib/codex-runner.mjs";
 import { evaluateReview } from "./lib/reviewer-validator.mjs";
 import {
+  computeDelta,
+  findPreviousReview,
+  storeBaseline
+} from "./lib/review-delta.mjs";
+import {
   PLUGIN_ROOT,
   assert,
   assertTaskId,
@@ -26,6 +31,38 @@ import { loadTaskProfile } from "./lib/profile.mjs";
 import { globMatcher } from "./lib/glob.mjs";
 
 const taskId = process.argv[2];
+
+/**
+ * Seccion del prompt para una revision repetida. Codex recibe lo que
+ * cambio desde su revision anterior, nunca los hallazgos anteriores.
+ *
+ * @param {any} delta
+ * @param {string} deltaFile
+ * @param {string} diffFile
+ * @returns {string[]}
+ */
+function rereviewContext(delta, deltaFile, diffFile) {
+  if (delta.mode !== "delta") {
+    return [];
+  }
+
+  return [
+    "## Revision repetida",
+    "",
+    `Ya revisaste esta tarea en el intento ${Number(delta.previous_attempt)}. ` +
+    "Desde entonces CODE hizo correcciones.",
+    "",
+    `Cambios desde la revision anterior: ${diffFile}`,
+    `Rangos de lineas cambiadas por archivo: ${deltaFile}`,
+    "",
+    "Revisa todos los archivos del snapshot, pero prioriza lo cambiado:",
+    "regresiones, defectos introducidos por las correcciones y requisitos",
+    "del plan que las correcciones dejaron sin cumplir.",
+    "Un hallazgo MEDIUM fuera de las lineas cambiadas no bloquea: queda",
+    "registrado para la decision humana. CRITICAL y HIGH bloquean siempre.",
+    ""
+  ];
+}
 
 function updateTask(status) {
   return updateTaskState(taskId, "REVIEWER", status);
@@ -132,7 +169,16 @@ try {
     JSON.stringify(policy.blocking_severities) ===
       JSON.stringify([
         "CRITICAL", "HIGH", "MEDIUM"
-      ]),
+      ]) &&
+    // Revision repetida: solo MEDIUM puede quedar diferido fuera del
+    // delta; CRITICAL y HIGH bloquean siempre.
+    Array.isArray(policy.rereview?.delta_only_severities) &&
+    policy.rereview.delta_only_severities.every(
+      severity => severity === "MEDIUM"
+    ) &&
+    Number.isInteger(policy.rereview.delta_line_margin) &&
+    policy.rereview.delta_line_margin >= 0 &&
+    policy.rereview.delta_line_margin <= 20,
     "Politica REVIEWER invalida."
   );
 
@@ -171,11 +217,21 @@ try {
     taskDir, "reviewer.json"
   );
 
+  const deltaFile = path.join(
+    taskDir, "reviewer-delta.json"
+  );
+
+  const diffFile = path.join(
+    taskDir, "reviewer-delta.diff"
+  );
+
   for (const file of [
     snapshotFile,
     reportFile,
     executionFile,
-    resultFile
+    resultFile,
+    deltaFile,
+    diffFile
   ]) {
     assert(
       !fs.existsSync(file),
@@ -185,6 +241,25 @@ try {
 
   updateTask("running");
   started = true;
+
+  // Contenido revisado y delta desde la ultima revision de Codex.
+  const baseline = storeBaseline(root, current);
+  const { delta, diff } = computeDelta(
+    root,
+    findPreviousReview(taskDir, taskId),
+    baseline
+  );
+
+  writeJson(deltaFile, {
+    schema_version: 1,
+    task_id: taskId,
+    attempt,
+    ...delta
+  });
+
+  if (diff !== null) {
+    fs.writeFileSync(diffFile, diff, { flag: "wx" });
+  }
 
   const protectedFiles = [
     taskFile,
@@ -197,7 +272,9 @@ try {
     path.join(taskDir, "qa-execution.json"),
     reviewerPolicyFile,
     promptFile,
-    schemaFile
+    schemaFile,
+    deltaFile,
+    ...(diff !== null ? [diffFile] : [])
   ];
 
   const protectedHashes = protectedFiles.map(
@@ -213,6 +290,7 @@ try {
     attempt,
     created_at: new Date().toISOString(),
     snapshot: current,
+    baseline,
     protected_hashes: protectedHashes
   };
 
@@ -258,6 +336,7 @@ try {
         .filter(isSensitive)
     ),
     "",
+    ...rereviewContext(delta, deltaFile, diffFile),
     "Realiza la revision independiente ahora.",
     "No modifiques ningun archivo."
   ].join("\n");
@@ -309,7 +388,9 @@ try {
     missing_files: [],
     files_reviewed_normalized: [],
     rejected_reviewed_files: [],
-    blocking_findings: []
+    review_mode: delta.mode,
+    blocking_findings: [],
+    deferred_findings: []
   };
 
   let reportError = null;
@@ -326,7 +407,8 @@ try {
         report,
         current,
         policy,
-        root
+        root,
+        delta
       );
 
     } catch (error) {
@@ -345,6 +427,11 @@ try {
     execution_passed: execution.passed,
     execution_error: execution.error,
     report_error: reportError,
+    delta: {
+      mode: delta.mode,
+      previous_attempt: delta.previous_attempt ?? null,
+      reason: delta.reason ?? null
+    },
     report,
     ...evaluation,
     integrity: {

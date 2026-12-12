@@ -506,12 +506,13 @@ export class FactoryRepo {
 }
 
 // Crea un ejecutable "codex" falso que escribe el informe
-// indicado en --output-last-message. Devuelve el directorio
-// a anteponer en PATH.
+// indicado en --output-last-message y guarda el prompt recibido por
+// stdin en promptFile. Devuelve el directorio a anteponer en PATH.
 export function createFakeCodex({ report, exitCode = 0 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sf-codex-"));
   const reportFile = path.join(dir, "report.json");
   const argsFile = path.join(dir, "args.json");
+  const promptFile = path.join(dir, "prompt.md");
 
   if (report !== undefined) {
     fs.writeFileSync(reportFile, JSON.stringify(report));
@@ -522,6 +523,7 @@ export function createFakeCodex({ report, exitCode = 0 }) {
     'const fs = require("node:fs");',
     "const args = process.argv.slice(2);",
     `fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(args));`,
+    `fs.writeFileSync(${JSON.stringify(promptFile)}, fs.readFileSync(0));`,
     'const output = args[args.indexOf("--output-last-message") + 1];',
     `if (fs.existsSync(${JSON.stringify(reportFile)})) {`,
     `  fs.copyFileSync(${JSON.stringify(reportFile)}, output);`,
@@ -536,6 +538,7 @@ export function createFakeCodex({ report, exitCode = 0 }) {
   return {
     dir,
     argsFile,
+    promptFile,
     env: { PATH: `${dir}${path.delimiter}${process.env.PATH}` },
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
   };
@@ -682,33 +685,60 @@ export function usePythonRepo(t, config, extraFiles = {}) {
 
 // Logica comun de los ejecutables falsos de navegador: escribe el JUnit y
 // los registros del fixture segun la configuracion.
-//   cases:        [{ name, kind? }] del JUnit (kind: failure, skipped).
+//   cases:        [{ name, kind?, classname?, error_context? }] del JUnit
+//                 (kind: failure, skipped). classname imita el spec
+//                 relativo a testDir; error_context escribe un
+//                 error-context.md en los resultados y lo cita en el
+//                 fallo con una ruta relativa al directorio del spec.
 //   violations:   [{ id, impact, viewports? }] en todos los registros.
 //   overflow:     viewports con desborde horizontal.
 //   skip_records: no escribir registros (prueba que no uso el fixture).
+//   no_axe:       registros sin axe en todos los viewports (fixture viejo
+//                 o manipulado); por defecto axe solo en los de
+//                 SF_BROWSER_AXE_VIEWPORTS, como el fixture real.
+//   no_javascript: registros de una pagina sin JavaScript cuya copia no se
+//                 pudo auditar (axe false, axe_skipped javascript_disabled).
+//   stdout:       texto a escribir en la salida (mensajes del runner).
+// Capturas como el fixture real: con SF_BROWSER_SCREENSHOT_FILES, las
+// pruebas de esos specs en los viewports de axe; sin ella, la primera
+// prueba en todos.
 //   exit:         codigo de salida (por defecto 1 si hay fallos).
 export const FAKE_BROWSER_LOGIC = [
   "function runBrowserSuite(fs, path, config, report) {",
   "  const artifacts = process.env.SF_BROWSER_ARTIFACTS;",
   '  const viewports = process.env.SF_BROWSER_VIEWPORTS.split(",").map(Number);',
+  '  const axeViewports = (process.env.SF_BROWSER_AXE_VIEWPORTS ?? process.env.SF_BROWSER_VIEWPORTS).split(",").map(Number);',
   "  const cases = config.cases;",
   '  const count = kind => cases.filter(item => item.kind === kind).length;',
-  "  const body = cases.map(item => {",
-  '    const open = `<testcase classname="tests/e2e/home.spec.mjs" name="${item.name}">`;',
-  '    if (item.kind === "failure") return `${open}<failure message="no se encontro el titulo">detalle</failure></testcase>`;',
+  "  const body = cases.map((item, index) => {",
+  '    const open = `<testcase classname="${item.classname ?? "tests/e2e/home.spec.mjs"}" name="${item.name}">`;',
+  '    let detail = "detalle";',
+  "    if (item.error_context) {",
+  '      const context = path.join(artifacts, "results", `caso-${index}`, "error-context.md");',
+  "      fs.mkdirSync(path.dirname(context), { recursive: true });",
+  '      fs.writeFileSync(context, "# Contexto del error\\n");',
+  '      detail += `\\nError Context: ${path.relative(path.join(process.cwd(), "tests", "e2e"), context)}`;',
+  "    }",
+  '    if (item.kind === "failure") return `${open}<failure message="no se encontro el titulo">${detail}</failure></testcase>`;',
   '    if (item.kind === "skipped") return `${open}<skipped/></testcase>`;',
   "    return `${open}</testcase>`;",
   '  }).join("");',
   "  fs.writeFileSync(report, `<testsuites><testsuite name=\"e2e\" tests=\"${cases.length}\" failures=\"${count(\"failure\")}\" errors=\"0\" skipped=\"${count(\"skipped\")}\">${body}</testsuite></testsuites>`);",
+  '  const shotFiles = (process.env.SF_BROWSER_SCREENSHOT_FILES ?? "").split(",").filter(Boolean);',
   "  if (!config.skip_records) {",
   "    cases.filter(item => !item.kind).forEach((item, index) => {",
   "      for (const viewport of viewports) {",
-  "        const shot = `screenshots/${index}-${viewport}.png`;",
-  '        fs.writeFileSync(path.join(artifacts, shot), "png");',
+  "        const skipped = Boolean(config.no_javascript) && axeViewports.includes(viewport);",
+  "        const axe = !config.no_axe && !skipped && axeViewports.includes(viewport);",
+  "        const takes = shotFiles.length > 0 ? shotFiles.includes(config.file) && axeViewports.includes(viewport) : index === 0;",
+  "        const shot = takes ? `screenshots/${index}-${viewport}.png` : null;",
+  '        if (shot) fs.writeFileSync(path.join(artifacts, shot), "png");',
   '        fs.writeFileSync(path.join(artifacts, "axe", `${index}-${viewport}.json`), JSON.stringify({',
   '          schema_version: 1, test: item.name, file: config.file, viewport,',
-  '          url: "http://127.0.0.1:4173/", overflow: (config.overflow ?? []).includes(viewport),',
-  "          violations: (config.violations ?? [])",
+  '          url: "http://127.0.0.1:4173/", overflow: (config.overflow ?? []).includes(viewport), axe,',
+  "          ...(config.no_javascript ? { javascript: false } : {}),",
+  '          ...(skipped ? { axe_skipped: config.axe_skipped ?? "javascript_disabled" } : {}),',
+  "          violations: (axe ? config.violations ?? [] : [])",
   "            .filter(v => !v.viewports || v.viewports.includes(viewport))",
   '            .map(v => ({ id: v.id, impact: v.impact, help: `Ayuda ${v.id}`, nodes: ["#app"] })),',
   "          screenshot: shot",
@@ -716,6 +746,7 @@ export const FAKE_BROWSER_LOGIC = [
   "      }",
   "    });",
   "  }",
+  '  if (config.stdout) process.stdout.write(config.stdout);',
   '  if (config.stderr) process.stderr.write(config.stderr);',
   "  process.exit(config.exit ?? (count(\"failure\") > 0 ? 1 : 0));",
   "}"

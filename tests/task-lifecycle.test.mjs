@@ -263,7 +263,7 @@ test("CODE: un informe BLOCKED bloquea", t => {
   assert.equal(repo.state(), "CODE:blocked");
 });
 
-test("CODE: no puede declarar pruebas ejecutadas", t => {
+test("CODE: no puede declarar pruebas ejecutadas sin el runner", t => {
   const repo = useRepo(t);
   codeRunning(repo);
   repo.writeSources();
@@ -271,6 +271,35 @@ test("CODE: no puede declarar pruebas ejecutadas", t => {
   const result = repo.run("finalize-code.mjs", [repo.taskId]);
 
   assert.equal(result.status, 1);
-  assert.match(result.json.error, /no tiene permitido ejecutar pruebas/);
+  assert.match(result.json.error, /sin ejecuciones de run-tests\.mjs/);
   assert.equal(repo.state(), "CODE:running");
+});
+
+// ---- plan_conflicts en el informe de CODE ------------------------------
+
+test("finalize-code: valida plan_conflicts y no bloquea por ellos", t => {
+  const conflict = { requirement: "RF8", conflict: "Prueba existente.", evidence: "Linea 12." };
+
+  for (const invalid of [
+    "texto",
+    [{ requirement: "RF8", conflict: "" , evidence: "x" }],
+    [{ requirement: "RF8" }],
+    Array.from({ length: 11 }, () => conflict)
+  ]) {
+    const repo = useRepo(t);
+    repo.toBuilderPending();
+    repo.ok("update-task.mjs", [repo.taskId, "CODE", "running"]);
+    repo.writeSources();
+    repo.writeTaskFile("code-report.json", codeReport({ plan_conflicts: invalid }));
+
+    const result = repo.run("finalize-code.mjs", [repo.taskId]);
+    assert.equal(result.status, 1, JSON.stringify(invalid));
+    assert.match(result.json.error, /plan_conflicts/);
+    assert.equal(repo.state(), "CODE:running");
+  }
+
+  const repo = useRepo(t);
+  repo.toCodePending({ report: codeReport({ plan_conflicts: [conflict] }) });
+  assert.equal(repo.state(), "CODE:pending");
+  assert.deepEqual(repo.readTaskFile("code.json").report.plan_conflicts, [conflict]);
 });

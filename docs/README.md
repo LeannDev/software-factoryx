@@ -2,6 +2,7 @@
 
 | Sección | Contenido |
 |---|---|
+| [bases.md](bases.md) | Bases de la factory: consultarlas antes de modificar o crear algo. |
 | [architecture/flowchart.md](architecture/flowchart.md) | Diagrama del flujo, máquina de estados y garantías entre etapas. |
 | [architecture/overview.md](architecture/overview.md) | Componentes, scripts, bibliotecas y archivos de una tarea. |
 | [guides/configuracion.md](guides/configuracion.md) | Cómo preparar un proyecto objetivo, `factory.config.json` y la suite de navegador. |
@@ -13,6 +14,7 @@
 
 ```
 docs/
+├── bases.md
 ├── architecture/
 │   ├── flowchart.md
 │   ├── overview.md

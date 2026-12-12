@@ -13,6 +13,8 @@
 | [B-102](open/B-102-repo-vacio-sin-perfil.md) | Un repositorio vacío no detecta perfil | Baja (fricción) |
 | [B-103](open/B-103-control-cruzado-por-conteo.md) | El control de pruebas auditadas compara cantidades, no nombres | Baja |
 | [B-104](open/B-104-decide-no-verifica-persona.md) | `decide.mjs` no puede comprobar que lo ejecuta una persona | Media (limitación) |
+| [B-105](open/B-105-informes-persistidos-por-el-orquestador.md) | Nada comprueba que el orquestador persista los informes sin modificarlos | Media |
+| [B-107](open/B-107-oscilacion-entre-correcciones.md) | La autocorrección no detecta una oscilación entre correcciones | Media |
 
 ## Resueltos
 
@@ -23,6 +25,8 @@
 | [B-003](resolved/B-003-archivo-de-pruebas-vacio.md) | Un archivo de pruebas vacío contaba como prueba exitosa | F4 |
 | [B-004](resolved/B-004-costo-del-fixture.md) | La suite de navegador superaba el límite de tiempo | F5 |
 | [B-005](resolved/B-005-servidor-huerfano.md) | El servidor de Playwright quedaba huérfano tras un corte | F5 |
+| [B-106](resolved/B-106-devolver-sin-autorizar-archivos-existentes.md) | DEVOLVER no podía autorizar archivos existentes que la tarea no tocó | F6 |
+| [B-108](resolved/B-108-vez-veces-en-decision-request.md) | `decision-request.md` decía "vez/veces" | F7 |
 
 ## Formato
 

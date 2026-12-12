@@ -204,8 +204,9 @@ proyecto Django (en esta máquina no hay pytest).
 
 Estado: completada. Diseño aprobado con las recomendaciones D1 a D6 en
 `docs/task/completed/F5-navegador.md`. Fixtures probados con Playwright, pytest-playwright y
-axe-core reales (`tests/browser-real.test.mjs`). Queda pendiente la corrida
-real del flujo completo sobre un proyecto con interfaz.
+axe-core reales (`tests/browser-real.test.mjs`). La corrida real del flujo
+completo sobre un proyecto con interfaz se hizo en `factory-lab`
+([002](../task/completed/002-corrida-real-navegador.md)).
 
 1. Requisito: el proyecto objetivo trae preinstalados las dependencias y los
    navegadores (`@playwright/test` y `@axe-core/playwright` en Node;

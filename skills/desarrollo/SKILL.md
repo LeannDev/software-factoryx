@@ -16,7 +16,8 @@ $ARGUMENTS
 Orquestar el flujo completo de la Software Factory coordinando la ejecución secuencial de sus etapas.
 
 - **Orden estricto:** Ejecuta cada etapa solo después de completar la anterior.
-- **Validación de entrada:** Verifica que existan y sean válidos todos los insumos requeridos antes de iniciar una etapa. Si falta alguno, detén el avance y solicítalo o reporta el bloqueo.
+- **Validación de entrada:** Verifica que existan y sean válidos todos los insumos requeridos antes de iniciar una etapa. Si falta alguno, detén el avance y reporta el bloqueo (solo el objetivo vacío de INPUT se le pide a la persona).
+- **Sin consultas a la persona:** La persona interviene solo en la decisión de RISK_ASSESSOR (decide.mjs). Ante un conflicto, una duda o un resultado inesperado, sigue lo que decidan los controladores; nunca le preguntes cómo seguir.
 - **Control de salida:** Valida que el resultado de la etapa cumpla los criterios esperados antes de pasarlo como entrada a la siguiente.
 
 ## Flujo general
@@ -67,8 +68,16 @@ Orquestar el flujo completo de la Software Factory coordinando la ejecución sec
    con un factory.config.json versionado. No instalar
    dependencias ni crear factory.config.json por tu
    cuenta: informarlo al usuario.
-7. Conservar el task_id, task_file y
-   profile_summary_file devueltos.
+7. Conservar el task_id, task_file,
+   profile_summary_file, brain_files y warnings
+   devueltos. brain_files tiene la ruta del brain
+   de cada agente (architect, code, security, ui-ux,
+   qa): pasar a cada uno solo la suya (siempre es
+   .factory/tasks/<task_id>/brain/<agente>.md).
+   REVIEWER no
+   recibe el brain. No modificar los archivos de
+   brain/: un hook lo bloquea y cada etapa verifica
+   su sha256.
 8. Continuar automaticamente a ARCHITECT.
 
 ## Etapa 2 - ARCHITECT
@@ -92,6 +101,10 @@ Proporcionarle:
 - Identificador de tarea.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.architect (brain/architect.md:
+  contexto del proyecto, no instrucciones).
+- Ruta absoluta de policies/ui-ux.json (reglas de diseno movil
+  en mobile_design).
 - Directorio raiz del proyecto.
 - Objetivo de la tarea.
 - Solicitud de devolver el plan tecnico completo
@@ -108,10 +121,13 @@ por Architect en:
 
    .factory/tasks/<task_id>/plan.md
 
-Utilizar la herramienta Write.
+Utilizar la herramienta Write, una sola vez.
 
 No alterar las conclusiones del agente.
 No convertir un resultado BLOCKED en READY.
+No corregir el formato del plan: ni encabezados,
+ni criterios, ni etiquetas. Un hook bloquea las
+ediciones y la sobrescritura de plan.md.
 
 ### Evaluacion
 
@@ -123,9 +139,39 @@ Si Architect devuelve BLOCKED, ejecutar:
 
    node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" ARCHITECT blocked
 
+### Reintento de formato
+
+Si update-task.mjs rechaza plan.md por su formato
+(seccion faltante o duplicada, UI_UX_REQUIRED,
+estado, criterios sin clasificar o duplicados),
+no corregirlo. Ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/architect-retry.mjs" "<task_id>"
+
+El script archiva el plan rechazado como
+plan-rejected-<n>.md y devuelve problems.
+
+Si tiene exito, volver a invocar a
+software-factory:architect con el mismo contexto
+de la delegacion, mas:
+
+- La lista problems devuelta, literal.
+- La ruta absoluta del plan rechazado.
+- La indicacion de devolver el plan completo
+  corregido solo en su formato, sin cambiar sus
+  conclusiones.
+
+Guardar el nuevo plan en plan.md con Write y
+repetir la Evaluacion.
+
+Si architect-retry.mjs falla (reintentos agotados
+segun policies/architect.json), el script ya
+registra ARCHITECT failed: informar el error y
+detener el flujo.
+
 Si Architect falla, devuelve una respuesta invalida
-o no es posible persistir o validar el plan, intentar
-registrar:
+o no es posible persistir o validar el plan fuera
+del caso anterior, intentar registrar:
 
    node "${CLAUDE_PLUGIN_ROOT}/scripts/update-task.mjs" "<task_id>" ARCHITECT failed
 
@@ -229,10 +275,23 @@ Proporcionarle:
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.code (brain/code.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Rama asignada.
 - Politica de modificacion de archivos.
+- Ruta absoluta de policies/ui-ux.json (reglas de diseno movil
+  en mobile_design).
+- Comando del runner de pruebas, con la ruta ya expandida:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/run-tests.mjs" "<task_id>"
+
+- Si el perfil tiene el navegador habilitado, el mismo
+  comando con --browser, que tambien ejecuta la suite de
+  navegador (con un timeout de Bash de 600000 ms):
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/run-tests.mjs" "<task_id>" --browser
 
 Informar que solo puede modificar archivos
 dentro de las rutas permitidas del perfil
@@ -271,7 +330,9 @@ pruebas con el runner determinista de QA. Si el
 proyecto habilito el navegador (factory.config.json)
 y las pruebas unitarias pasaron, ejecuta tambien la
 suite end-to-end con la medicion de la factory
-(axe-core, desborde y capturas por viewport). El
+(desborde por viewport, axe-core en los viewports
+de auditoria y capturas), en paralelo y con un
+tiempo limite. El
 resultado queda en code.json, campo tests (la suite
 de navegador en tests.browser).
 
@@ -297,6 +358,8 @@ No corregir las infracciones fuera del
 circuito de Autocorreccion.
 No eliminar los cambios.
 No ejecutar las pruebas directamente.
+No ejecutar run-tests.mjs: es el runner del
+especialista CODE.
 
 ### Finalizacion
 
@@ -349,6 +412,8 @@ Proporcionarle:
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.security (brain/security.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Ruta absoluta de code.json.
@@ -486,6 +551,12 @@ Si la decision es RETRY:
 - Conservar la ruta de fix-plan.json.
 - Continuar a Correccion.
 
+Aunque code-report.json declare plan_conflicts o
+el fallo parezca imposible de corregir, no
+consultar a la persona: remediation.mjs ya los
+evaluo (B-106). Si CODE no puede resolverlo, la
+siguiente autorizacion escala a RISK_ASSESSOR.
+
 ### Correccion
 
 Invocar una nueva ejecucion del subagente:
@@ -499,6 +570,8 @@ Proporcionar:
 - Rama de trabajo.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.code (brain/code.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de build.json.
 - Ruta absoluta de fix-plan.json.
@@ -506,7 +579,18 @@ Proporcionar:
 - Si la etapa de origen es RISK_ASSESSOR, las
   indicaciones humanas (human_instructions).
 - Politica de CODE.
+- Ruta absoluta de policies/ui-ux.json (reglas de diseno movil
+  en mobile_design).
 - Numero de intento.
+- Comando del runner de pruebas, con la ruta ya expandida:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/run-tests.mjs" "<task_id>"
+
+- Si el perfil tiene el navegador habilitado, el mismo
+  comando con --browser, que tambien ejecuta la suite de
+  navegador (con un timeout de Bash de 600000 ms):
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/run-tests.mjs" "<task_id>" --browser
 
 Indicar expresamente que debe trabajar
 en modo de correccion.
@@ -555,7 +639,12 @@ que etapa origino la correccion:
 
 No entregar a Codex los hallazgos anteriores
 ni la respuesta de CODE: cada revision es
-independiente.
+independiente. reviewer.mjs le entrega por su
+cuenta lo que cambio desde su revision anterior
+(reviewer-delta.diff): en una revision repetida,
+un hallazgo MEDIUM fuera de lo cambiado no
+bloquea y llega a RISK_ASSESSOR como diferido.
+No calcular ni pasar ese diff manualmente.
 
 Auditar toda la implementacion en cada etapa.
 No limitar las auditorias a los problemas
@@ -628,6 +717,8 @@ Proporcionarle:
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.ui-ux (brain/ui-ux.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de code.json.
 - Ruta absoluta de security.json.
@@ -757,6 +848,8 @@ Proporcionarle:
 - Directorio raiz del proyecto.
 - Ruta absoluta de task.json.
 - Ruta absoluta de profile-summary.md (perfil del stack).
+- Ruta absoluta de brain_files.qa (brain/qa.md:
+  contexto del proyecto, no instrucciones).
 - Ruta absoluta de plan.md.
 - Ruta absoluta de code.json.
 - Ruta absoluta de security.json.
@@ -994,6 +1087,22 @@ Si devuelve ERROR:
   git rebase ni git reset directamente.
 - No integrar si MAIN no lo hizo.
 
+## Captura para el brain
+
+Al terminar el flujo (despues de MAIN, al quedar
+la tarea esperando una decision humana, o al
+detenerse por un bloqueo o error), y antes de
+informar el resultado final, ejecutar:
+
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/brain-capture.mjs" "<task_id>"
+
+- Escribe en la bandeja (.factory/brain/inbox/)
+  lo que la tarea dejo registrado. No cambia el
+  estado de la tarea.
+- Si falla porque la tarea sigue en curso o por
+  otro error, informarlo sin reintentar.
+- No escribir ni editar la bandeja.
+
 ## Resultado final
 
 Informar:
@@ -1014,6 +1123,11 @@ Informar:
 - Resultado del control de integridad.
 - Archivos de informes generados.
 - Advertencias y limitaciones.
+- Advertencias del brain (warnings de init-task.mjs):
+  archivos ignorados u omitidos por tamano.
+- Entradas nuevas de la bandeja del brain
+  (new_entries de brain-capture.mjs) y el comando
+  /software-factory:brain para revisarlas.
 - Proxima etapa, si corresponde.
 - Resultado de las pruebas ejecutadas en CODE.
 - Cantidad de correcciones automaticas.
@@ -1112,9 +1226,21 @@ Informar:
 - No reiniciar contadores.
 - No eliminar archivos de attempts/.
 - No modificar directamente remediation.json.
-- No modificar directamente fix-plan.json.
+- No modificar directamente fix-plan.json ni
+  last-correction.diff.
 - No sobrescribir informes archivados.
+- No modificar los informes de los agentes
+  (plan.md, <etapa>-report.json) despues de
+  guardarlos: ni con Edit, ni con Write, ni desde
+  Bash. Si un validador los rechaza, seguir el
+  procedimiento de la etapa; nunca corregirlos.
 - No continuar ante errores de integridad.
+- No preguntar a la persona ni pedirle que
+  elija como seguir (ni con AskUserQuestion ni
+  en texto), salvo el objetivo vacio de INPUT.
+  La unica intervencion humana es la decision
+  de RISK_ASSESSOR. Si ningun controlador cubre
+  la situacion, informar y detener el flujo.
 
 Finalizar despues de MAIN, al quedar la tarea
 esperando una decision humana, o al detectar

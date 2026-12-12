@@ -23,5 +23,11 @@
     "CRITICAL",
     "HIGH",
     "MEDIUM"
-  ]
+  ],
+  "rereview": {
+    "delta_only_severities": [
+      "MEDIUM"
+    ],
+    "delta_line_margin": 3
+  }
 }

@@ -22,6 +22,8 @@ import {
   usePluginCopy,
   useRepo
 } from "./helpers/factory.mjs";
+import { isValidQaPolicy } from "../scripts/lib/qa-runner.mjs";
+import { isValidUiUxPolicy } from "../scripts/lib/interface.mjs";
 
 // Lleva la tarea por CODE sin exigir que pase; devuelve code.json.
 function toCode(repo, files = BROWSER_FILES, report = browserCodeReport()) {
@@ -105,9 +107,15 @@ test("navegador: la suite pasa, deja los artefactos en .factory y no ensucia el 
   assert.equal(browser.passed, true);
   assert.deepEqual(browser.files, ["tests/e2e/home.spec.mjs"]);
   assert.equal(browser.counts.pass, 1);
-  assert.equal(browser.records, 3);
-  assert.deepEqual(browser.viewports, [320, 768, 1280]);
-  assert.equal(browser.screenshots.length, 3);
+  assert.equal(browser.records, 5);
+  assert.deepEqual(browser.viewports, [360, 390, 768, 1024, 1366]);
+  // La spec es de la tarea: captura su estado en los viewports de axe.
+  assert.deepEqual(browser.screenshot_files, ["tests/e2e/home.spec.mjs"]);
+  assert.equal(browser.screenshots.length, 2);
+  assert.deepEqual(browser.screenshot_details.map(item => [item.test, item.viewport]), [
+    ["muestra el titulo", 360],
+    ["muestra el titulo", 1366]
+  ]);
   assert.ok(browser.artifacts_dir.startsWith(repo.taskFile("browser")));
   assert.ok(browser.screenshots.every(file => file.startsWith(browser.artifacts_dir)));
 
@@ -120,8 +128,19 @@ test("navegador: la suite pasa, deja los artefactos en .factory y no ensucia el 
   assert.equal(run.env.SF_BROWSER_FIXTURE, path.join(PLUGIN_ROOT, "runtime", "playwright-fixture.mjs"));
   assert.ok(fs.existsSync(run.env.SF_BROWSER_FIXTURE));
   assert.equal(run.env.PLAYWRIGHT_BROWSERS_PATH, browsers);
-  assert.equal(run.env.SF_BROWSER_VIEWPORTS, "320,768,1280");
+  assert.equal(run.env.SF_BROWSER_VIEWPORTS, "360,390,768,1024,1366");
   assert.ok(!run.env.HOME.startsWith(repo.root));
+
+  // En paralelo, con corte ordenado antes del forzado y axe solo en los
+  // viewports de auditoria.
+  assert.ok(run.args.includes("--workers=3"));
+  assert.ok(run.args.includes("--fully-parallel"));
+  assert.ok(run.args.includes("--global-timeout=270000"));
+  assert.equal(run.env.SF_BROWSER_AXE_VIEWPORTS, "360,1366");
+  assert.match(run.env.SF_BROWSER_DEADLINE, /^\d+$/);
+  assert.equal(browser.workers, 3);
+  assert.equal(browser.global_timeout_ms, 270000);
+  assert.deepEqual(browser.axe_viewports, [360, 1366]);
 
   // Solo los archivos de CODE: nada de test-results ni playwright-report.
   assert.deepEqual(repo.changedFiles().sort(), Object.keys(BROWSER_FILES).sort());
@@ -139,6 +158,31 @@ test("navegador: una prueba e2e fallida bloquea CODE y es corregible", t => {
 
   const remediation = repo.run("remediation.mjs", [repo.taskId]);
   assert.equal(remediation.json.decision, "RETRY", remediation.stdout + remediation.stderr);
+
+  // CODE recibe el spec con su ruta y si es una prueba existente.
+  const [failure] = repo.readTaskFile("fix-plan.json").test_failures;
+  assert.equal(failure.file, "tests/e2e/home.spec.mjs");
+  assert.equal(failure.spec_path, repo.path("tests/e2e/home.spec.mjs"));
+  assert.equal(failure.existing_test, false);
+});
+
+test("navegador: el fix-plan lista las e2e existentes, primero las relacionadas", t => {
+  const { repo } = useBrowserRepo(t, {
+    cases: [{ name: "muestra el titulo", kind: "failure" }]
+  }, {
+    commit: {
+      "tests/e2e/encabezado.spec.mjs": "// Visita index.html\n",
+      "tests/e2e/pie.spec.mjs": "// Sin referencias\n"
+    }
+  });
+
+  toCode(repo);
+  assert.equal(repo.run("remediation.mjs", [repo.taskId]).json.decision, "RETRY");
+
+  assert.deepEqual(repo.readTaskFile("fix-plan.json").existing_tests.files, [
+    { file: "tests/e2e/encabezado.spec.mjs", kind: "e2e", related: true },
+    { file: "tests/e2e/pie.spec.mjs", kind: "e2e", related: false }
+  ]);
 });
 
 test("navegador: las pruebas unitarias fallidas evitan ejecutar el navegador", t => {
@@ -154,7 +198,7 @@ test("navegador: las pruebas unitarias fallidas evitan ejecutar el navegador", t
 
 test("navegador: una violacion serious bloquea y una moderate llega a UI/UX", t => {
   const { repo, set } = useBrowserRepo(t, {
-    violations: [{ id: "color-contrast", impact: "serious", viewports: [320] }]
+    violations: [{ id: "color-contrast", impact: "serious", viewports: [360] }]
   });
 
   const blocked = toCode(repo);
@@ -170,9 +214,12 @@ test("navegador: una violacion serious bloquea y una moderate llega a UI/UX", t 
 
   const snapshot = other.repo.readTaskFile("ui-ux-snapshot.json");
   assert.equal(snapshot.browser.executed, true);
-  assert.equal(snapshot.browser.nonblocking_violations.length, 3);
+  // axe corre solo en los viewports de auditoria (360 y 1366).
+  assert.equal(snapshot.browser.nonblocking_violations.length, 2);
+  assert.deepEqual(snapshot.browser.axe_viewports, [360, 1366]);
   assert.equal(snapshot.browser.nonblocking_violations[0].rule, "region");
-  assert.equal(snapshot.browser.screenshots.length, 3);
+  assert.equal(snapshot.browser.screenshots.length, 2);
+  assert.equal(snapshot.browser.screenshot_details.length, 2);
   set({});
 });
 
@@ -186,25 +233,171 @@ test("navegador: UI/UX recibe como maximo las capturas de la politica", t => {
   assert.equal(repo.readTaskFile("ui-ux-snapshot.json").browser.screenshots.length, 1);
 });
 
+test("navegador: las capturas salen de las specs de la tarea, prueba por prueba", t => {
+  const pluginRoot = usePluginCopy(t, {
+    policies: { "ui-ux.json": policy => ({ ...policy, max_screenshots: 3 }) }
+  });
+  const { repo } = useBrowserRepo(t, {
+    cases: [{ name: "busca" }, { name: "sin resultados" }]
+  }, { pluginRoot });
+  const browser = toCode(repo).tests.browser;
+
+  // Los dos viewports de la primera prueba antes que la segunda.
+  assert.deepEqual(browser.screenshot_details.map(item => [item.test, item.viewport]), [
+    ["busca", 360],
+    ["busca", 1366],
+    ["sin resultados", 360]
+  ]);
+});
+
+test("navegador: sin specs de la tarea, la primera prueba captura todos los viewports", t => {
+  // La spec ya existia: la tarea solo cambia la interfaz.
+  const { repo } = useBrowserRepo(t, {
+    cases: [{ name: "muestra el titulo" }, { name: "otra" }]
+  }, { commit: { "tests/e2e/home.spec.mjs": BROWSER_FILES["tests/e2e/home.spec.mjs"] } });
+  const files = Object.fromEntries(
+    Object.entries(BROWSER_FILES).filter(([file]) => file !== "tests/e2e/home.spec.mjs")
+  );
+  const browser = toCode(repo, files, browserCodeReport({ files_created: Object.keys(files), tests_created: ["tests/sum.test.mjs"] })).tests.browser;
+
+  assert.deepEqual(browser.screenshot_files, []);
+  assert.deepEqual(
+    browser.screenshot_details.map(item => item.viewport),
+    [360, 390, 768, 1024, 1366]
+  );
+  assert.ok(browser.screenshot_details.every(item => item.test === "muestra el titulo"));
+});
+
+test("navegador: una pagina sin JavaScript que axe no pudo auditar se informa y no bloquea", t => {
+  const { repo } = useBrowserRepo(t, { no_javascript: true });
+  const code = toCode(repo);
+
+  assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues));
+  assert.deepEqual(code.tests.browser.axe_skipped, [{
+    test: "muestra el titulo",
+    file: "tests/e2e/home.spec.mjs",
+    url: "http://127.0.0.1:4173/",
+    reason: "javascript_disabled"
+  }]);
+
+  // Un motivo desconocido invalida el registro.
+  const other = useBrowserRepo(t, { no_javascript: true, axe_skipped: "otro" });
+  const blocked = toCode(other.repo);
+  assert.ok(kinds(blocked).includes("unparseable_output"));
+  assert.match(blocked.tests.issues[0].detail, /Registro invalido/);
+});
+
+test("navegador: UI/UX recibe las capturas con su prueba y las paginas sin axe", t => {
+  const { repo } = useBrowserRepo(t, { no_javascript: true });
+  repo.toUiUxPending({ files: BROWSER_FILES, report: browserCodeReport() });
+
+  const browser = repo.readTaskFile("ui-ux-snapshot.json").browser;
+  assert.equal(browser.screenshot_details[0].test, "muestra el titulo");
+  assert.equal(browser.axe_skipped.length, 1);
+});
+
 test("navegador: el desborde bloquea solo en los viewports de la politica", t => {
-  const { repo } = useBrowserRepo(t, { overflow: [320] });
+  const { repo } = useBrowserRepo(t, { overflow: [360] });
   const code = toCode(repo);
 
   assert.deepEqual(kinds(code), ["responsive_overflow"]);
-  assert.match(code.tests.issues[0].detail, /^muestra el titulo @320px/);
+  assert.match(code.tests.issues[0].detail, /^muestra el titulo @360px/);
 
   const other = useBrowserRepo(t, { overflow: [768] });
   assert.equal(toCode(other.repo).outcome, "pending");
+});
+
+test("navegador: el corte ordenado informa que pruebas pasaron, fallaron y no se ejecutaron", t => {
+  const { repo } = useBrowserRepo(t, {
+    cases: [
+      { name: "muestra el titulo" },
+      { name: "filtra las preguntas", kind: "failure", classname: "tests/e2e/home.spec.mjs" },
+      { name: "limpia con Escape", kind: "skipped" },
+      { name: "anuncia los resultados", kind: "skipped" }
+    ],
+    stdout: "Timed out waiting 270s for the test suite to run\n",
+    exit: 1
+  });
+
+  const code = toCode(repo);
+
+  assert.equal(repo.state(), "CODE:blocked");
+  assert.deepEqual(kinds(code), ["e2e_failed", "timeout"]);
+  const { tests, pass, fail, skipped } = code.tests.browser.counts;
+  assert.deepEqual({ tests, pass, fail, skipped }, { tests: 4, pass: 1, fail: 1, skipped: 2 });
+  assert.deepEqual(code.tests.browser.not_run, [
+    "tests/e2e/home.spec.mjs::limpia con Escape",
+    "tests/e2e/home.spec.mjs::anuncia los resultados"
+  ]);
+
+  const detail = code.tests.issues[1].detail;
+  assert.match(detail, /270 s, 3 workers\): 1 pasaron, 1 fallaron y 2 no llegaron/);
+  assert.match(detail, /Pasaron:\n  - tests\/e2e\/home.spec.mjs::muestra el titulo/);
+  assert.match(detail, /Sin ejecutar o interrumpidas:\n  - tests\/e2e\/home.spec.mjs::limpia con Escape/);
+  // Una omision por el corte no es un test_skipped de CODE.
+  assert.ok(!kinds(code).includes("test_skipped"));
+
+  // El tiempo agotado no es corregible por CODE: decide una persona.
+  assert.equal(repo.run("remediation.mjs", [repo.taskId]).json.decision, "ESCALATE");
+});
+
+test("navegador: sin el mensaje de corte, una prueba omitida sigue siendo test_skipped", t => {
+  const { repo } = useBrowserRepo(t, {
+    cases: [{ name: "muestra el titulo" }, { name: "otra", kind: "skipped" }]
+  });
+
+  const code = toCode(repo);
+
+  assert.deepEqual(kinds(code), ["test_skipped"]);
+  assert.equal(code.tests.browser.not_run, undefined);
+});
+
+test("navegador: axe corre solo en los viewports de auditoria y un registro sin axe en ellos es invalido", t => {
+  const { repo } = useBrowserRepo(t, {
+    violations: [{ id: "image-alt", impact: "serious" }]
+  });
+  const code = toCode(repo);
+
+  // La violacion se mide solo en 360 y 1366; el desborde, en los 5.
+  assert.deepEqual(kinds(code), ["a11y_violation"]);
+  assert.deepEqual(code.tests.browser.blocking_violations[0].viewports, [360, 1366]);
+  assert.equal(code.tests.browser.records, 5);
+
+  const other = useBrowserRepo(t, { no_axe: true });
+  const blocked = toCode(other.repo);
+
+  assert.deepEqual(kinds(blocked), [
+    "unparseable_output",
+    "unparseable_output",
+    "unaudited_e2e_test",
+    "unaudited_e2e_test"
+  ]);
+  assert.match(blocked.tests.issues[0].detail, /Registro invalido: 0-1366\.json/);
+});
+
+test("navegador: las politicas validan workers y axe_viewports", () => {
+  const qa = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, "policies", "qa.json"), "utf8"));
+  const ui = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, "policies", "ui-ux.json"), "utf8"));
+  const withQa = browser => ({ ...qa, browser: { ...qa.browser, ...browser } });
+
+  assert.equal(isValidQaPolicy(qa), true);
+  assert.equal(isValidQaPolicy(withQa({ workers: 0 })), false);
+  assert.equal(isValidQaPolicy(withQa({ workers: 9 })), false);
+  assert.equal(isValidQaPolicy(withQa({ workers: undefined })), false);
+
+  assert.equal(isValidUiUxPolicy(ui), true);
+  assert.equal(isValidUiUxPolicy({ ...ui, axe_viewports: [] }), false);
+  assert.equal(isValidUiUxPolicy({ ...ui, axe_viewports: [1366] }), false, "sin el minimo");
+  assert.equal(isValidUiUxPolicy({ ...ui, axe_viewports: [360, 1440] }), false, "fuera de viewports");
+  assert.equal(isValidUiUxPolicy({ ...ui, axe_viewports: undefined }), false);
 });
 
 test("navegador: una prueba que no uso el fixture queda sin auditoria", t => {
   const { repo } = useBrowserRepo(t, { skip_records: true });
   const code = toCode(repo);
 
-  assert.deepEqual(kinds(code), [
-    "unaudited_e2e_test", "unaudited_e2e_test", "unaudited_e2e_test"
-  ]);
-  assert.match(code.tests.issues[0].detail, /320px: 1 pruebas exitosas y 0 auditadas/);
+  assert.deepEqual(kinds(code), Array(5).fill("unaudited_e2e_test"));
+  assert.match(code.tests.issues[0].detail, /360px: 1 pruebas exitosas y 0 auditadas/);
 });
 
 test("navegador: una prueba que menciona SF_BROWSER_ARTIFACTS se rechaza sin ejecutar", t => {
@@ -331,7 +524,7 @@ test("navegador python: pytest con el plugin de la factory y sin duplicar las e2
 
   assert.equal(code.outcome, "pending", JSON.stringify(code.tests.issues));
   assert.deepEqual(code.tests.unit_tests.files, ["tests/test_sum.py"]);
-  assert.equal(code.tests.browser.records, 3);
+  assert.equal(code.tests.browser.records, 5);
 
   const run = python.calls().find(call => call.args.includes("sf_browser"));
   assert.ok(run.args.includes("--browser"));

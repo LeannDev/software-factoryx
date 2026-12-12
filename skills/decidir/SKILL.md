@@ -46,6 +46,18 @@ bloquea ese comando desde la herramienta Bash.
    ! node "${CLAUDE_PLUGIN_ROOT}/scripts/decide.mjs" <task_id> DEVOLVER "<indicaciones>"
    ! node "${CLAUDE_PLUGIN_ROOT}/scripts/decide.mjs" <task_id> RECHAZAR "<motivo>"
 
+   Si las indicaciones de DEVOLVER requieren
+   modificar archivos existentes que la tarea no
+   toco (por ejemplo, una prueba previa que las
+   indicaciones vuelven obsoleta), la persona los
+   autoriza con --permitir, antes del texto:
+
+   ! node "${CLAUDE_PLUGIN_ROOT}/scripts/decide.mjs" <task_id> DEVOLVER --permitir <ruta> "<indicaciones>"
+
+   Si decision-request.md lista archivos que CODE
+   no puede modificar, mostrar ese comando con
+   esas rutas.
+
    Escribir la ruta absoluta del plugin, no la
    variable.
 
@@ -59,8 +71,10 @@ task.json y decision.json (solo con Read):
 
 - RISK_ASSESSOR/pending con decision APPROVE:
   ejecutar la Etapa 10 - MAIN del orquestador.
-- RISK_ASSESSOR/rejected: informar el rechazo y
-  el motivo. Finalizar.
+- RISK_ASSESSOR/rejected: ejecutar la seccion
+  "Captura para el brain" del orquestador,
+  informar el rechazo, el motivo y las entradas
+  nuevas de la bandeja. Finalizar.
 - CODE/running con fix-plan.json cuyo
   source_stage es RISK_ASSESSOR: continuar con
   las secciones "Correccion" y "Nueva auditoria"

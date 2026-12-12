@@ -7,6 +7,7 @@ import {
 } from "./lib/integrity.mjs";
 import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
 import { loadTaskProfile } from "./lib/profile.mjs";
+import { verifyBrainContext } from "./lib/brain.mjs";
 import {
   parseAcceptanceCriteria,
   parseSections
@@ -65,6 +66,11 @@ try {
     task.status === "running"
   ) {
     started = true;
+  }
+
+  if (action === "finalize") {
+    // El contexto del brain de QA no cambio desde INPUT (F7, D5).
+    verifyBrainContext(taskDir, task, "qa");
   }
 
   const attempt = task.attempt ?? 0;

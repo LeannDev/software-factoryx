@@ -4,10 +4,12 @@ import { spawnSync } from "node:child_process";
 import { createSnapshot } from "./lib/integrity.mjs";
 import { isValidQaPolicy, runQA } from "./lib/qa-runner.mjs";
 import { loadTaskProfile } from "./lib/profile.mjs";
+import { verifyBrainContext } from "./lib/brain.mjs";
 import { runBrowser } from "./lib/browser-runner.mjs";
 import { isValidUiUxPolicy } from "./lib/interface.mjs";
 import {
   SCRIPTS_DIR,
+  TEST_RUNS_FILE,
   assert,
   assertTaskId,
   policyFile,
@@ -42,6 +44,9 @@ try {
   ) {
     throw new Error("La tarea no esta en CODE/running.");
   }
+
+  // El contexto del brain de CODE no cambio desde INPUT (F7, D5).
+  verifyBrainContext(taskDir, task, "code");
 
   const report = readJson(path.join(taskDir, "code-report.json"));
 
@@ -82,9 +87,47 @@ try {
     }
   }
 
-  if (report.tests_executed !== false) {
+  if (typeof report.tests_executed !== "boolean") {
+    throw new Error("Campo invalido en informe: tests_executed");
+  }
+
+  // Conflictos del plan (opcional): requisitos que no se pueden cumplir
+  // sin contradecir una prueba existente u otra restriccion. No bloquean
+  // CODE; los decide una persona en RISK_ASSESSOR.
+  if (report.plan_conflicts !== undefined) {
+    const textField = (/** @type {unknown} */ value) =>
+      typeof value === "string" && value.trim().length > 0;
+
+    if (
+      !Array.isArray(report.plan_conflicts) ||
+      report.plan_conflicts.length > 10 ||
+      !report.plan_conflicts.every(
+        (/** @type {any} */ item) =>
+          item && typeof item === "object" && !Array.isArray(item) &&
+          textField(item.requirement) &&
+          textField(item.conflict) &&
+          textField(item.evidence)
+      )
+    ) {
+      throw new Error(
+        "Campo invalido en informe: plan_conflicts " +
+        "(hasta 10 objetos con requirement, conflict y evidence)."
+      );
+    }
+  }
+
+  // CODE solo ejecuta pruebas con run-tests.mjs, que registra cada
+  // ejecucion. Declarar pruebas ejecutadas sin registro es falso.
+  const runsFile = path.join(taskDir, TEST_RUNS_FILE);
+  const testRuns = fs.existsSync(runsFile)
+    ? readJson(runsFile).runs.filter(
+      (/** @type {any} */ item) => item.attempt === (task.attempt ?? 0)
+    )
+    : [];
+
+  if (report.tests_executed && testRuns.length === 0) {
     throw new Error(
-      "CODE no tiene permitido ejecutar pruebas."
+      "CODE declara pruebas ejecutadas sin ejecuciones de run-tests.mjs."
     );
   }
 
@@ -167,7 +210,8 @@ try {
             snapshot: before,
             qaPolicy,
             uiPolicy,
-            profile
+            profile,
+            baseCommit: task.base_commit
           })
         : {
             enabled: profile.browser !== null,
@@ -227,6 +271,7 @@ try {
       passed: validationPassed
     },
     tests,
+    dev_test_runs: testRuns,
     outcome: finalStatus
   };
 

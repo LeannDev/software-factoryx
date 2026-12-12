@@ -20,6 +20,7 @@ import {
 } from "./lib/remediation.mjs";
 import {
   globToRegExp,
+  humanReturnedDetail,
   isValidRiskPolicy
 } from "./lib/risk.mjs";
 import {
@@ -88,8 +89,12 @@ function planObjective(taskDir, task) {
 }
 
 function findingLine(stage, finding) {
+  const deferred = finding.deferred
+    ? " (diferido: fuera de lo cambiado desde la revision anterior, no bloqueo)"
+    : "";
+
   return `- [${stage}] ${finding.severity} ${finding.id ?? ""} ` +
-    `(${finding.file ?? "sin archivo"}): ${finding.description ?? ""}`;
+    `(${finding.file ?? "sin archivo"})${deferred}: ${finding.description ?? ""}`;
 }
 
 function buildRequest(risk, task) {
@@ -142,6 +147,42 @@ function buildRequest(risk, task) {
     );
   }
 
+  if (risk.plan_conflicts.length > 0) {
+    lines.push(
+      "## Conflictos del plan declarados por CODE",
+      "",
+      "CODE no pudo cumplir estos requisitos sin contradecir otra",
+      "restriccion. Para resolverlos, DEVOLVER con indicaciones (por",
+      "ejemplo, cual de las dos reglas prevalece) o APROBAR sin ellos.",
+      "",
+      ...risk.plan_conflicts.flatMap((/** @type {any} */ item) => [
+        `- Requisito: ${item.requirement}`,
+        `  Conflicto: ${item.conflict}`,
+        `  Evidencia: ${item.evidence}`
+      ]),
+      ""
+    );
+  }
+
+  // F7 (D3): el brain recortado no sube el riesgo, pero se informa.
+  const brainOmitted = [...new Set(
+    Object.values(task.brain?.agents ?? {})
+      .flatMap((/** @type {any} */ agent) => agent?.omitted ?? [])
+  )].sort();
+  const brainIgnored = task.brain?.ignored ?? [];
+
+  if (brainOmitted.length > 0 || brainIgnored.length > 0) {
+    lines.push(
+      "## Brain del proyecto",
+      "",
+      "Los agentes trabajaron sin estos archivos del brain:",
+      "",
+      ...brainOmitted.map(file => `- ${file} (omitido por tamano)`),
+      ...brainIgnored.map((/** @type {any} */ item) => `- ${item.path} (ignorado: ${item.reason})`),
+      ""
+    );
+  }
+
   if (risk.findings.length > 0) {
     lines.push("## Hallazgos registrados", "");
     lines.push(
@@ -177,10 +218,23 @@ function buildRequest(risk, task) {
     );
   }
 
+  const outOfScope = risk.escalation?.out_of_scope_files ?? [];
+  const permit = (outOfScope.length > 0 ? outOfScope : ["<ruta>"])
+    .map((/** @type {string} */ file) => `--permitir ${file}`)
+    .join(" ");
+
   lines.push(
     "Devolver a CODE con indicaciones:",
     "",
     `    node "${decide}" ${taskId} DEVOLVER "<indicaciones para CODE>"`,
+    "",
+    outOfScope.length > 0
+      ? "CODE no puede modificar estos archivos existentes y un fallo depende de ellos: " +
+        outOfScope.join(", ") + ". Si las indicaciones lo requieren, autorizarlos:"
+      : "Si las indicaciones requieren modificar archivos existentes que la tarea no toco " +
+        "(por ejemplo, una prueba previa), autorizarlos con --permitir:",
+    "",
+    `    node "${decide}" ${taskId} DEVOLVER ${permit} "<indicaciones para CODE>"`,
     "",
     "Rechazar la tarea:",
     "",
@@ -300,8 +354,17 @@ try {
     add("escalated", `La autocorreccion escalo la tarea desde ${escalation.source_stage}.`);
   }
 
+  const planConflicts = reports.CODE?.report?.plan_conflicts ?? [];
+
+  if (high.plan_conflicts && planConflicts.length > 0) {
+    add(
+      "plan_conflicts",
+      `CODE declaro ${planConflicts.length} conflicto(s) del plan: decidir como resolverlos.`
+    );
+  }
+
   if (high.human_returned && humanReturns > 0) {
-    add("human_returned", `Una persona la devolvio a CODE ${humanReturns} vez/veces: confirmar el resultado.`);
+    add("human_returned", humanReturnedDetail(humanReturns));
   }
 
   const pendingManual = reports.QA?.pending_manual_verification ?? [];
@@ -315,9 +378,23 @@ try {
 
   const findings = [];
 
+  // REVIEWER: hallazgos MEDIUM que una revision repetida no bloqueo por
+  // estar fuera de lo cambiado (review-delta.mjs).
+  const deferredIds = new Set(
+    (reports.REVIEWER?.deferred_findings ?? []).map(
+      (/** @type {any} */ item) => item.id
+    )
+  );
+
   for (const stage of ["SECURITY", "UI_UX", "QA", "REVIEWER"]) {
     for (const finding of reports[stage]?.report?.findings ?? []) {
-      findings.push({ stage, ...finding });
+      findings.push({
+        stage,
+        ...finding,
+        ...(stage === "REVIEWER" && deferredIds.has(finding.id)
+          ? { deferred: true }
+          : {})
+      });
     }
   }
 
@@ -391,9 +468,13 @@ try {
       reasons: escalation.reasons,
       findings: escalation.findings,
       unmet_criteria: escalation.unmet_criteria,
-      test_failures: escalation.test_failures
+      test_failures: escalation.test_failures,
+      out_of_scope_files: Array.isArray(escalation.out_of_scope_files)
+        ? escalation.out_of_scope_files
+        : []
     },
     pending_manual_verification: pendingManual,
+    plan_conflicts: planConflicts,
     findings,
     retries_used: retries,
     human_returns: humanReturns,
