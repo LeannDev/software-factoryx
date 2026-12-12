@@ -25,8 +25,8 @@ Ver [task/pending](../task/pending/).
 
 - Corrida real del flujo completo sobre un proyecto Django
   ([001](../task/pending/001-corrida-real-django.md)).
-- Corrida real del flujo completo con la suite de navegador
-  ([002](../task/pending/002-corrida-real-navegador.md)).
+- ~~Corrida real del flujo completo con la suite de navegador~~:
+  completada ([002](../task/completed/002-corrida-real-navegador.md)).
 - ~~`// @ts-check` en `scripts/lib/codex-runner.mjs`~~: completada
   ([003](../task/completed/003-ts-check-codex-runner.md)).
 - ~~Repositorio remoto y publicación~~: completada
