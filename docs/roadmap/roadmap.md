@@ -27,8 +27,8 @@ Ver [task/pending](../task/pending/).
   ([001](../task/pending/001-corrida-real-django.md)).
 - Corrida real del flujo completo con la suite de navegador
   ([002](../task/pending/002-corrida-real-navegador.md)).
-- `// @ts-check` en `scripts/lib/codex-runner.mjs`
-  ([003](../task/pending/003-ts-check-codex-runner.md)).
+- ~~`// @ts-check` en `scripts/lib/codex-runner.mjs`~~: completada
+  ([003](../task/completed/003-ts-check-codex-runner.md)).
 - ~~Repositorio remoto y publicación~~: completada
   ([004](../task/completed/004-repositorio-remoto.md)).
 
@@ -53,8 +53,9 @@ diseñadas.
 - Límite de líneas separado para código y pruebas
   ([007](../task/pending/007-limite-de-lineas-codigo-y-pruebas.md)),
   según lo que muestren las métricas.
-- Bugs [B-107](../bugs/open/B-107-oscilacion-entre-correcciones.md) y
-  [B-108](../bugs/open/B-108-vez-veces-en-decision-request.md).
+- Bug [B-107](../bugs/open/B-107-oscilacion-entre-correcciones.md).
+  ~~[B-108](../bugs/resolved/B-108-vez-veces-en-decision-request.md)~~:
+  resuelto.
 
 ## Etapa 2: propuesta
 

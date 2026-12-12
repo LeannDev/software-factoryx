@@ -21,6 +21,16 @@ export const DECISIONS = {
 };
 
 /**
+ * Motivo del factor human_returned, con "vez" o "veces" segun la cantidad.
+ * @param {number} humanReturns Devoluciones humanas (DEVOLVER) de la tarea.
+ * @returns {string}
+ */
+export function humanReturnedDetail(humanReturns) {
+  const times = humanReturns === 1 ? "vez" : "veces";
+  return `Una persona la devolvio a CODE ${humanReturns} ${times}: confirmar el resultado.`;
+}
+
+/**
  * @param {any} policy Contenido de policies/risk.json.
  * @returns {boolean}
  */

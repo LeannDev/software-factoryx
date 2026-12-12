@@ -369,7 +369,7 @@ Pendientes que surgieron de los hitos:
   promover;
 - [B-107](../../bugs/open/B-107-oscilacion-entre-correcciones.md), la
   oscilación entre correcciones;
-- [B-108](../../bugs/open/B-108-vez-veces-en-decision-request.md),
+- [B-108](../../bugs/resolved/B-108-vez-veces-en-decision-request.md),
   "vez/veces" en `decision-request.md`.
 
 ## Fuera de alcance

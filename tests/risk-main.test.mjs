@@ -17,11 +17,23 @@ import {
   usePluginCopy,
   useRepo
 } from "./helpers/factory.mjs";
+import { humanReturnedDetail } from "../scripts/lib/risk.mjs";
 
 const TWO_CRITERIA = [
   "- [auto] CA1: la suma devuelve el total.",
   "- [manual] CA2: el resultado se ve bien en pantalla."
 ];
+
+test("el motivo human_returned dice vez o veces segun la cantidad (B-108)", () => {
+  assert.equal(
+    humanReturnedDetail(1),
+    "Una persona la devolvio a CODE 1 vez: confirmar el resultado."
+  );
+  assert.equal(
+    humanReturnedDetail(2),
+    "Una persona la devolvio a CODE 2 veces: confirmar el resultado."
+  );
+});
 
 const FIXED_SUM = "export function sum(a, b) {\n  return b + a;\n}\n";
 
@@ -310,6 +322,8 @@ test("escalacion desde SECURITY: no se puede aprobar; DEVOLVER vuelve a CODE", t
   // Tras una devolucion humana, la persona confirma el resultado.
   const again = assess(repo);
   assert.deepEqual(again.json.factors.map(item => item.id), ["human_returned"]);
+  assert.match(again.json.factors[0].detail, /devolvio a CODE 1 vez:/);
+  assert.match(fs.readFileSync(repo.taskFile("decision-request.md"), "utf8"), /1 vez:/);
   assert.equal(again.json.approvable, true);
 
   assert.equal(decide(repo, "APROBAR").status, 0);

@@ -1,6 +1,46 @@
+// @ts-check
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 
+/**
+ * Campos de policies/reviewer.json que usa la ejecucion de Codex.
+ * @typedef {object} CodexPolicy
+ * @property {string} sandbox Solo se acepta "read-only".
+ * @property {string} approval_policy Solo se acepta "never".
+ * @property {string | null} model Modelo de Codex, o null para el predeterminado.
+ * @property {number} timeout_ms
+ * @property {number} max_output_bytes
+ */
+
+/**
+ * @typedef {object} CodexExecution
+ * @property {string} provider
+ * @property {string} runner
+ * @property {string | null} configured_model
+ * @property {string} sandbox
+ * @property {string} approval_policy
+ * @property {string} started_at Fecha ISO 8601.
+ * @property {number} duration_ms
+ * @property {number | null} exit_code
+ * @property {NodeJS.Signals | null} signal
+ * @property {boolean} timed_out
+ * @property {string | null} error
+ * @property {boolean} output_exists
+ * @property {string} stdout
+ * @property {string} stderr
+ * @property {boolean} passed Exit code 0, sin error ni senal, y con resultado escrito.
+ */
+
+/**
+ * Ejecuta codex exec en sandbox read-only, con el prompt por stdin.
+ * @param {object} options
+ * @param {string} options.root Raiz del proyecto objetivo (cwd de Codex).
+ * @param {string} options.prompt
+ * @param {string} options.schemaFile Esquema JSON de la salida.
+ * @param {string} options.outputFile Archivo de resultado; no debe existir.
+ * @param {CodexPolicy} options.policy
+ * @returns {CodexExecution}
+ */
 export function runCodexReview({
   root,
   prompt,
@@ -67,10 +107,11 @@ export function runCodexReview({
   );
 
   const outputExists = fs.existsSync(outputFile);
+  const error = /** @type {NodeJS.ErrnoException | undefined} */ (result.error);
 
   const passed =
     result.status === 0 &&
-    !result.error &&
+    !error &&
     !result.signal &&
     outputExists;
 
@@ -84,8 +125,8 @@ export function runCodexReview({
     duration_ms: Date.now() - started,
     exit_code: result.status,
     signal: result.signal,
-    timed_out: result.error?.code === "ETIMEDOUT",
-    error: result.error?.message ?? null,
+    timed_out: error?.code === "ETIMEDOUT",
+    error: error?.message ?? null,
     output_exists: outputExists,
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",

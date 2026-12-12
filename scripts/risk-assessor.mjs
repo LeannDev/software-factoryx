@@ -20,6 +20,7 @@ import {
 } from "./lib/remediation.mjs";
 import {
   globToRegExp,
+  humanReturnedDetail,
   isValidRiskPolicy
 } from "./lib/risk.mjs";
 import {
@@ -363,7 +364,7 @@ try {
   }
 
   if (high.human_returned && humanReturns > 0) {
-    add("human_returned", `Una persona la devolvio a CODE ${humanReturns} vez/veces: confirmar el resultado.`);
+    add("human_returned", humanReturnedDetail(humanReturns));
   }
 
   const pendingManual = reports.QA?.pending_manual_verification ?? [];
